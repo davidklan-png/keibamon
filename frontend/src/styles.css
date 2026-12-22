@@ -755,12 +755,10 @@ a {
   letter-spacing: 0.02em;
 }
 
-/* 0-runner registered race cards: grayed + non-interactive (visible but not
-   yet playable). Reuses the existing is-pending treatment. */
+/* Race cards with no horses listed yet: grayed, but still openable. */
 .race-card.is-pending,
 .race-row.is-pending {
   opacity: 0.55;
-  cursor: not-allowed;
 }
 
 .all-races {
@@ -1050,6 +1048,19 @@ select:focus {
   text-overflow: ellipsis;
   color: var(--ink);
   font-size: 12px;
+}
+
+/* ADR-0020: pre-draw row — no number, so no .uma column. */
+.runner.runner-nominee {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: 10px;
+}
+
+.nominee-jockey {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .odds-line {

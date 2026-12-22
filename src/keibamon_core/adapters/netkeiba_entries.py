@@ -92,7 +92,9 @@ def parse_entries_payload(
 
         umaban = _extract_umaban(row_html)
         if umaban is None:
-            continue  # without umaban we cannot join to results/payouts -- skip
+            # No drawn number -> cannot join to results/payouts, so it must not
+            # reach silver. Pre-draw rows are parse_nominees_payload's job.
+            continue
         rec: dict[str, Any] = {
             "horse_number": umaban,
             "gate": _extract_wakuban(row_html),
@@ -112,10 +114,49 @@ def parse_entries_payload(
             # silver shape and the cross-validation gate are untouched. None
             # when netkeiba has only rendered the JS placeholder (``---.-``).
             "est_odds": _extract_est_odds(row_html),
+            "odds_key": _extract_odds_key(row_html),
             "published_time": None,  # PIT compromise -- see module docstring
             "source_race_id": nk_race_id,
         }
         out.append(rec)
+    return out
+
+
+def parse_nominees_payload(payload_text: str) -> list[dict[str, Any]]:
+    """Extract the horses on a shutuba page whose 馬番 has NOT been drawn yet.
+
+    netkeiba publishes the week's nominations (特別登録) days before the draw:
+    names, jockeys and weights are real, but the Waku/Umaban cells are empty.
+    These rows deliberately carry NO horse number -- see :func:`_extract_umaban`
+    for why the row's own id must never be used as one.
+
+    ``odds_key`` is netkeiba's opaque per-row odds slot (``odds-1_<key>``). It
+    is only good for joining a forecast from the SAME page state, and is
+    dropped before the snapshot is published.
+
+    Returns ``[]`` once any runner on the page is numbered: the draw is out and
+    :func:`parse_entries_payload` is authoritative.
+    """
+    out: list[dict[str, Any]] = []
+    for row_html in re.split(r'<tr class="HorseList"[^>]*>', payload_text)[1:]:
+        end = row_html.find("</tr>")
+        if end >= 0:
+            row_html = row_html[:end]
+        if _extract_umaban(row_html) is not None:
+            return []
+        name = _extract_horse_name(row_html)
+        if not name:
+            continue
+        out.append(
+            {
+                "horse_name": name,
+                "horse_id": _extract_horse_id(row_html),
+                "jockey_id": _extract_jockey_id(row_html),
+                "jockey_name": _extract_jockey_name(row_html),
+                "carried_weight_kg": _extract_carried_weight(row_html),
+                "odds_key": _extract_odds_key(row_html),
+            }
+        )
     return out
 
 
@@ -307,20 +348,15 @@ def _extract_umaban(row: str) -> int | None:
     encodes the umaban (defensive: parse the cell TEXT not the class, since
     we key everything else off the text too).
 
-    Layout drift 2026-06-25 (Thursday roster capture): the Thursday-before-race
-    shutuba page renders an EMPTY Umaban cell server-side -- the cell text and
-    the digit suffix on the class are filled client-side by JS. The umaban is
-    stable by then (declarations closed); we recover it from the row's
-    bookmark/select control (``<select ... id="mark_N" name="N">``), which IS
-    server-rendered and carries the same number. The race-week fixture still
-    has the populated cell, so the original regex runs first and the fallback
-    is only hit on the pre-entries layout. """
+    An EMPTY cell means the draw has not happened, and returns ``None``. Do NOT
+    recover a number from the row's ``tr_N`` / ``mark_N`` ids (this function did,
+    2026-06-25 to 2026-12-22): that id is netkeiba's internal row slot, assigned
+    by bloodline number before the draw and never updated. Verified on Arima
+    Kinen 2026 (slots 1..20 are exactly horse_id order) and on a finished race
+    (202606050611: slot 14 ran as umaban 1, slot 5 as umaban 2). Using it as a
+    horse number puts tickets on the wrong horse. See DATA_TRAPS
+    ``netkeiba.mark_id_is_not_umaban``. """
     m = re.search(r'class="Umaban[0-9]+ Txt_C">\s*([0-9]{1,2})\s*<', row)
-    if not m:
-        # Pre-entries fallback: empty Umaban cell, recover from the row's
-        # select id (mark_N). Same number netkeiba's JS would write into the
-        # cell on the client; no fabrication.
-        m = re.search(r'id="mark_(\d{1,2})"', row)
     if not m:
         return None
     try:
@@ -433,6 +469,12 @@ def _extract_body_weight(row: str) -> int | None:
         return int(m.group(1))
     except ValueError:
         return None
+
+
+def _extract_odds_key(row: str) -> str | None:
+    """The ``<key>`` in ``<span id="odds-1_<key>">``, verbatim (no int())."""
+    m = re.search(r'<span id="odds-1_([0-9]{1,2})"', row)
+    return m.group(1) if m else None
 
 
 def _extract_est_odds(row: str) -> float | None:

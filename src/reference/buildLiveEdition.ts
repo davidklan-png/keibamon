@@ -272,7 +272,8 @@ export function buildLiveEdition(
       distance_m,
       post_time: safeStr(r.post_time),
       date: safeStr(r.date),
-      field_size: runners.length,
+      // Before the draw a race has nominees and no runners (ADR-0020).
+      field_size: runners.length || (Array.isArray(r.nominees) ? r.nominees.length : 0),
       going: r.going ? safeStr(r.going) : null,
       weather: null,
       runners,
@@ -286,7 +287,9 @@ export function buildLiveEdition(
   // computation is host-tz-independent. All graded races on a given snapshot
   // share the same ISO week in practice; use the min as the canonical anchor.
   const sortedDates = graded
-    .map((g) => g.date)
+    // The producer stamps YYYYMMDD; without this the anchor silently fell back
+    // to `now`, which files a Monday card under the previous week.
+    .map((g) => g.date.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"))
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
     .sort();
   const anchorDateStr = sortedDates[0];

@@ -428,3 +428,30 @@ def test_jockey_card_combos_and_no_history(lake):
     # empty PIT window -> no_history, never an error
     empty = build_jockey_card([], jockey_id="zzz", as_of=None)
     assert empty["status"] == "no_history"
+
+
+def test_races_after_jravan_cutover_keep_their_context(tmp_path):
+    """JV-Link's races table stops at 2026-07-12. A later start must still get
+    date/course/surface/distance/grade from ``netkeiba_races``."""
+    lake = LakePaths(root=tmp_path)
+    _write_silver(lake)
+    rid = "jra-20261129-06-12"  # own venue partition: write_dataset replaces
+    post = datetime(2026, 11, 29, 6, 40, tzinfo=timezone.utc)
+    write_dataset([_entry_row(rid, 16, name="Alpha", jockey="05386")],
+                  lake.silver_dataset("jravan_race_entries"))
+    write_dataset([_result_row(rid, 16, pos=2, available=post)],
+                  lake.silver_dataset("jravan_race_results"))
+    nk = _race_row(rid, post=post, grade_code="A", distance=2400)
+    dup = _race_row(_R1, post=post, distance=9999)  # JV-Link's row must win
+    drop = ("going", "going_wetness", "going_turf", "going_dirt", "weather")
+    write_dataset([{k: v for k, v in x.items() if k not in drop} for x in (nk, dup)],
+                  lake.silver_dataset("netkeiba_races"))
+
+    build_form_marts(lake)
+    rows = {r["race_id"]: r for r in read_parquet(lake.mart(HORSE_FORM_MART))
+            if r["horse_name"] == "Alpha"}
+    late = rows[rid]
+    assert (late["racecourse"], late["surface"], late["distance_m"], late["grade_label"]) == (
+        "Tokyo", "turf", 2400, "G1")
+    assert late["race_date"] is not None and late["going"] is None
+    assert rows[_R1]["distance_m"] == 2000

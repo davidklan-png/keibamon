@@ -347,7 +347,7 @@ export function HorseContent(props: HorseContentProps) {
 export interface HorseDrillViewProps {
   raceId: string;
   horse: {
-    umaban: number;
+    umaban: number | null;
     name: string;
     jockeyId?: string | null;
     jockeyName?: string | null;

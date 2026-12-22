@@ -68,7 +68,9 @@ export const KBM_IMPRESSIONS_KEY = "kbm.impressions.v1";
  */
 export interface Impression {
   mark: IntuitionKind;
-  umaban: number;
+  /** null when the horse was marked before the draw (ADR-0020). Informational:
+   *  marks are keyed by race + horse name, so they carry over to the number. */
+  umaban: number | null;
   odds_when_marked: number | null;
   odds_snapshot_at: string | null;
   formed_at: number;
@@ -143,7 +145,7 @@ export function setImpression(
   horseName: string | null | undefined,
   next: {
     mark: IntuitionState;
-    umaban: number;
+    umaban: number | null;
     odds_when_marked?: number | null;
     odds_snapshot_at?: string | null;
   },

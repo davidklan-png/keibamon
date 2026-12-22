@@ -539,13 +539,13 @@ DATA_TRAPS = {
         "AND resolver-relevant payouts are present (R2 Task 1 confirmation gate) -- "
         "anything less leaves the race at status='open' and the UI keeps showing the "
         "commit-time estimate.",
-    "result_block.race_window_extended": "ADR-0007 R2 Task 2. expose_live.in_window's "
-        "'race' window runs Sat/Sun 09:00-18:59 JST (was 09:00-16:59). The 2-hour extension "
+    "result_block.race_window_extended": "ADR-0007 R2 Task 2. expose_live.plan_cycle's "
+        "'race' window runs on race days 09:00-18:59 JST (was 09:00-16:59). The 2-hour extension "
         "catches late 確定: a race that finishes near 16:00 + a 30+min 審議 can confirm "
         "after the old 17:00 cutoff; without the extension those races never attached a "
         "result block, so the social Worker's cron sweep (workers/social/src/sweep.ts, "
         "5min UTC cron) had nothing to settle. The launchd agent "
-        "(com.keibamon.expose-race, 120s fire) picks up the new boundary via the in_window "
+        "(com.keibamon.expose-race, 120s fire) picks up the new boundary via the plan_cycle "
         "gate -- no plist edit required. The 17:00-18:59 cycles are full (entries+odds+"
         "result), not result-only (R2 prompt's Option A vs B trade-off; the wasted entries/"
         "odds fetches are cheap and keep the snapshot coherent).",
@@ -602,6 +602,14 @@ DATA_TRAPS = {
         "subset is shutan_kubun IN (2,5,6,9) OR jogai_jotai_kubun IN (1,2). Silver emits "
         "all rows to jravan_declarations with derived is_excluded + exclusion_kind; "
         "downstream filters via WHERE is_excluded=true.",
+    "netkeiba.mark_id_is_not_umaban": "The tr_N / mark_N id on a shutuba row is an "
+        "internal slot in horse_id order, NOT the horse number, and it does not change "
+        "after the draw (202606050611: slot 14 ran as umaban 1). An empty Umaban cell "
+        "means the draw hasn't happened: publish the horse as a nominee with no number.",
+    "netkeiba.yoso_odds": "The odds API serves netkeiba's own forecast with status='yoso' "
+        "in the same shape as pari-mutuel odds, days before sales open, and before the "
+        "draw it is keyed by row slot, not umaban. Never treat it as a market price; "
+        "odds_snapshots holds some yoso rows, so filter on status.",
 }
 
 

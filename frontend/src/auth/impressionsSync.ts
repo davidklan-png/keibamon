@@ -111,7 +111,7 @@ export function rowsToMap(rows: ServerImpressionRow[]): ImpressionMap {
     if (!r.comp_key || !r.mark) continue;
     out[r.comp_key] = {
       mark: r.mark as Impression["mark"],
-      umaban: r.umaban ?? 0,
+      umaban: r.umaban ?? null,
       odds_when_marked: r.odds_when_marked ?? null,
       odds_snapshot_at: r.odds_snapshot_at ?? null,
       formed_at: r.formed_at,

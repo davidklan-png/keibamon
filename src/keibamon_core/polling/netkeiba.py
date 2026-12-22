@@ -85,6 +85,28 @@ def fetch_odds_payload(
         raise
 
 
+# netkeiba's payload ``status`` while it serves its OWN forecast (予想オッズ)
+# instead of pari-mutuel prices. Same shape as the real thing, so it has to be
+# checked explicitly -- a forecast shown as a live price is a wrong price.
+FORECAST_STATUS = "yoso"
+
+
+def parse_win_odds_by_key(payload_text: str) -> tuple[bool, dict[str, float]]:
+    """``(is_forecast, {odds_key: win_odds})`` for the live display feed.
+
+    Keys are netkeiba's strings verbatim ("7" before the draw, "07" after), so a
+    caller can require an exact match against the page it is joining to.
+    """
+    payload = json.loads(payload_text)
+    block = ((payload.get("data") or {}).get("odds") or {}).get(_WIN_BLOCK) or {}
+    out: dict[str, float] = {}
+    for key, values in block.items():
+        win = _odds_value(values or [], 0)
+        if win:
+            out[str(key)] = win
+    return str(payload.get("status")) == FORECAST_STATUS, out
+
+
 def parse_odds_payload(
     payload_text: str,
     race_id: str,

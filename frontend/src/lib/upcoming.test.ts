@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { pickGradedUpcoming, gradeOf } from "./upcoming";
+import { pickGradedUpcoming, pickFeatureRace, gradeOf } from "./upcoming";
 import type { LiveRace } from "../api";
 
 // Fixed "now" so date filtering is deterministic. Local tz midnight 2026-06-26
@@ -134,5 +134,31 @@ describe("pickGradedUpcoming — JST boundary", () => {
     ];
     const out = pickGradedUpcoming(races, now);
     expect(out.map((r) => r.name)).toEqual(["jst-today"]);
+  });
+});
+
+describe("pickFeatureRace", () => {
+  const nominees = [{ name: "A" }];
+  const runners = [{ umaban: 1, win_odds: 2.0 }];
+
+  it("lands on the soonest best-graded race while the card is nominees only", () => {
+    const races = [
+      race({ race_no: 12, date: "20261227", nominees }),
+      race({ race_no: 11, date: "20261227", grade_label: "G1", name: "有馬記念", nominees }),
+      race({ race_no: 11, date: "20261226", grade_label: "G2", nominees }),
+      race({ race_no: 5, date: "20261226" }),
+    ];
+    expect(pickFeatureRace(races)?.name).toBe("有馬記念");
+  });
+
+  it("prefers live odds, and skips finished races while others remain", () => {
+    const races = [
+      race({ race_no: 11, date: "20261226", grade_label: "G1", status: "result", runners }),
+      race({ race_no: 11, date: "20261227", grade_label: "G1", nominees }),
+      race({ race_no: 1, date: "20261227", status: "open", runners }),
+    ];
+    expect(pickFeatureRace(races)?.race_no).toBe(1);
+    expect(pickFeatureRace(races.slice(0, 1))?.status).toBe("result");
+    expect(pickFeatureRace([])).toBeNull();
   });
 });

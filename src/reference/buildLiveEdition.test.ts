@@ -349,3 +349,21 @@ describe("buildLiveEdition — defensive returns null (never throws)", () => {
     expect(out!.races[0].runners).toEqual([]);
   });
 });
+
+describe("buildLiveEdition — before the draw (ADR-0020)", () => {
+  it("counts nominees, never invents a horse number, and keys on the race week", () => {
+    const race = gradedRace({
+      date: "20270104", // producer format, a Monday
+      runners: [],
+      nominees: [{ name: "A" }, { name: "B" }],
+    });
+    const now = new Date("2027-01-02T06:30:00Z"); // the Saturday before
+    const out = buildLiveEdition(
+      { meta: { published_at: "2027-01-02T06:15:00Z" }, races: [race] },
+      now,
+    );
+    expect(out!.races[0].field_size).toBe(2);
+    expect(out!.races[0].runners).toEqual([]);
+    expect(out!.edition_key).toBe("2027-W01");
+  });
+});

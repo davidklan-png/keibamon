@@ -58,6 +58,13 @@ export const ja = {
     // 断片なので「レース文脈」として読み上げる。
     contextBar: "レース文脈",
     entriesPending: "出走馬未定",
+    // ADR-0020: 馬番確定前の登録馬。
+    nominees: "登録馬",
+    nomineesCount: "登録{count}頭",
+    forecastOdds: "予想オッズ",
+    jockeyUndecided: "騎手未定",
+    preDrawBanner: "馬番はまだ確定していません。登録馬すべてが出走するとは限りません。表示中のオッズはnetkeibaの予想で、実際のオッズではありません。今つけた印は確定後も引き継がれます。",
+    preDrawHint: "馬番が確定すると馬券を作れます。",
     // ADR-0016: ランナー行内のメモ操作。未マークbadgeのaria-label。
     // マーク済みbadgeは form.intuition.<kind> を流用。
     markAdd: "メモを追加",

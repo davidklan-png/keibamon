@@ -25,6 +25,7 @@ import {
   type LiveRace,
 } from "./api";
 import { raceHasLiveOdds, snapshotRace } from "./lib/mytickets-view";
+import { pickFeatureRace } from "./lib/upcoming";
 import { newTicketId } from "./lib/ticketId";
 import { useAuth } from "./auth/AuthProvider";
 import { postMe, postTicket, suggestHandle } from "./auth/socialClient";
@@ -184,21 +185,10 @@ function App() {
       const s = await fetchLiveSnapshot();
       setSnap(s);
       setSnapError("");
-      // Race-first UX: don't gate the snapshot on having runners. Prefer a
-      // playable (has-runners) race for the auto-apply so the user lands on
-      // something they can build tickets for; if every race is still 0-runner
-      // (mid-week, shutuba finalizes Thu ~14:00 JST), fall back to surfacing
-      // a registered one so the weekend G3s are visible instead of collapsing
-      // to "No live card available."
-      const all = s.races || [];
-      const withRunners = all.filter((r) => (r.runners || []).length > 0);
-      const pool = withRunners.length > 0 ? withRunners : all;
-      if (pool.length > 0) {
-        const open = pool.filter((r) => raceHasLiveOdds(r));
-        const live = open.length > 0 ? open : pool;
-        const feature =
-          live.find((r) => /g1|takarazuka/i.test(r.name || "")) ||
-          live[live.length - 1];
+      // Race-first UX: don't gate the snapshot on having runners — mid-week
+      // the card is nominees only, and that is still worth landing on.
+      const feature = pickFeatureRace(s.races);
+      if (feature) {
         applyRace(feature, s.meta?.date);
       } else {
         if (runners.length === 0) seedManual();
@@ -752,6 +742,7 @@ function App() {
         {funnel !== "research" && step === "race" && (
           <RaceScreen
             runners={runners}
+            nominees={selectedRace?.nominees}
             raceLabel={raceLabel}
             snap={snap}
             snapError={snapError}

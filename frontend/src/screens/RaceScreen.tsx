@@ -10,11 +10,12 @@ import type { Ticket } from "../lib/types";
 import type { ImpressionMap } from "../lib/impressions";
 import { impressionsByRace } from "../lib/impressions";
 import { normalizeName } from "../lib/normalizeName";
-import type { LiveSnapshot, LiveRace } from "../api";
+import type { LiveSnapshot, LiveRace, LiveNominee } from "../api";
 import { raceHasLiveOdds } from "../lib/mytickets-view";
 import { FormPanel } from "./FormPanel";
 import { TicketStudio } from "./TicketStudio";
 import { RunnerMark } from "./RunnerMark";
+import { NomineeList } from "./NomineeList";
 import { RunnerRow } from "../components/RunnerRow";
 import { BracketStripe } from "../components/BracketStripe";
 
@@ -43,6 +44,8 @@ export function gradeClass(
 
 export interface RaceScreenProps {
   runners: Runner[];
+  /** The selected race's nominated horses, before numbers are drawn. */
+  nominees?: LiveNominee[];
   raceLabel: string;
   snap: LiveSnapshot | null;
   snapError: string;
@@ -78,6 +81,7 @@ export function RaceScreen(props: RaceScreenProps) {
   const { t, tFmt, lang } = useI18n();
   const {
     runners,
+    nominees = [],
     raceLabel,
     snap,
     snapError,
@@ -152,7 +156,8 @@ export function RaceScreen(props: RaceScreenProps) {
   // playable" — the build-tickets CTAs stay disabled at <2 runners. This
   // replaces the earlier "dead tile" behavior (disabled + non-tappable).
   const cardRaces = snap?.races || [];
-  const hasRunners = (r: LiveRace) => (r.runners || []).length > 0;
+  const isBlank = (r: LiveRace) =>
+    (r.runners || []).length === 0 && (r.nominees || []).length === 0;
   const fallbackDate = snap?.meta?.date ?? "";
   const dateFor = (race: LiveRace) => race.date ?? fallbackDate;
   const keyFor = (race: LiveRace) =>
@@ -178,6 +183,7 @@ export function RaceScreen(props: RaceScreenProps) {
     return acc;
   }, new Map());
   const pending = raceStatus === "registered";
+  const preDraw = runners.length === 0 && nominees.length > 0;
 
   function dateLabel(date: string): string {
     if (!date) return t("race.raceDay");
@@ -222,6 +228,7 @@ export function RaceScreen(props: RaceScreenProps) {
 
   function RaceMeta({ race }: { race: LiveRace }) {
     const runnerCount = race.runners?.length || 0;
+    const nomineeCount = race.nominees?.length || 0;
     const surfDist =
       race.surface || race.distance_m
         ? `${race.surface ?? "-"}${race.distance_m ? ` ${race.distance_m}m` : ""}`
@@ -230,10 +237,12 @@ export function RaceScreen(props: RaceScreenProps) {
       <span className="race-meta">
         {race.venue || "-"} · R{race.race_no}
         {surfDist ? ` · ${surfDist}` : ""} ·{" "}
-        {runnerCount === 0 ? (
-          <span className="entries-pending-chip">{t("race.entriesPending")}</span>
-        ) : (
+        {runnerCount > 0 ? (
           tFmt("race.runnersCount", { count: runnerCount })
+        ) : nomineeCount > 0 ? (
+          tFmt("race.nomineesCount", { count: nomineeCount })
+        ) : (
+          <span className="entries-pending-chip">{t("race.entriesPending")}</span>
         )}
       </span>
     );
@@ -266,10 +275,10 @@ export function RaceScreen(props: RaceScreenProps) {
                       key={date || "race-day"}
                       className={`date-chip ${activeDate === date ? "on" : ""}`}
                       onClick={() => {
-                        // Only auto-apply a playable (has-runners) race; a
-                        // 0-runner registered race is list-only.
-                        if (firstForDate && hasRunners(firstForDate))
-                          onApplyRace(firstForDate, fallbackDate);
+                        // Always apply: the active date follows the selected
+                        // race, so skipping a race without runners made the
+                        // whole date unreachable until its draw.
+                        if (firstForDate) onApplyRace(firstForDate, fallbackDate);
                       }}
                       role="option"
                       aria-selected={activeDate === date}
@@ -286,7 +295,7 @@ export function RaceScreen(props: RaceScreenProps) {
               <div className="popular-races">
                 {popularRaces.map((r) => {
                   const selected = keyFor(r) === activeRaceKey;
-                  const pending = !hasRunners(r);
+                  const pending = isBlank(r);
                   return (
                     <button
                       key={keyFor(r)}
@@ -318,7 +327,7 @@ export function RaceScreen(props: RaceScreenProps) {
                       {[...races]
                         .sort((a, b) => a.race_no - b.race_no)
                         .map((r) => {
-                          const pending = !hasRunners(r);
+                          const pending = isBlank(r);
                           return (
                             <button
                               key={keyFor(r)}
@@ -357,18 +366,29 @@ export function RaceScreen(props: RaceScreenProps) {
       </section>
 
       {pending && (
-        <p className="pending-banner">{t("race.pendingBanner")}</p>
+        <p className="pending-banner">
+          {t(preDraw ? "race.preDrawBanner" : "race.pendingBanner")}
+        </p>
       )}
 
-      <section className={`section ${pending ? "is-pending" : ""}`}>
+      <section className={`section ${pending && !preDraw ? "is-pending" : ""}`}>
         <div className="section-title">
-          <h2>{t("race.runners")}</h2>
+          <h2>{t(preDraw ? "race.nominees" : "race.runners")}</h2>
           <small>
-            {t("race.oddsLabel")}
-            {runners.length > 0 && ` · ${t("form.tapHint")}`}
+            {t(preDraw ? "race.forecastOdds" : "race.oddsLabel")}
+            {(preDraw || runners.length > 0) && ` · ${t("form.tapHint")}`}
           </small>
         </div>
-        {runners.length === 0 ? (
+        {preDraw ? (
+          <NomineeList
+            key={raceId}
+            raceId={raceId}
+            nominees={nominees}
+            impressions={impressions}
+            onSetImpressions={onSetImpressions}
+            oddsSnapshotAt={oddsSnapshotAt}
+          />
+        ) : runners.length === 0 ? (
           // 0-runner state: a registered race with entries not yet declared
           // shows the "roster pending" copy; manual entry mode shows the
           // "add runners" hint. Both are non-fatal — the user lands on a
@@ -462,7 +482,7 @@ export function RaceScreen(props: RaceScreenProps) {
         {t("race.standardCta")}
       </button>
       <p className="hint" style={{ textAlign: "center", marginTop: 8 }}>
-        {t("race.standardHint")}
+        {t(preDraw ? "race.preDrawHint" : "race.standardHint")}
       </p>
       {/* ADR-0011 Phase 3a: "Box these N horses" — appears only when the user
           has marked ≥2 include horses (anchor/like/priceHorse) AND a market
