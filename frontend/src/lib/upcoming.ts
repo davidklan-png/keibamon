@@ -44,6 +44,33 @@ function todayStr(now: Date): string {
 }
 
 /**
+ * The race to open the app on: the best-graded race still to be run, soonest
+ * first. Prefers what the user can act on (live odds, then a numbered field)
+ * and only falls back to finished races when nothing else is on the card.
+ */
+export function pickFeatureRace(races: LiveRace[] | undefined): LiveRace | null {
+  const all = races ?? [];
+  const ahead = all.filter((r) => r.status !== "result");
+  const pool = ahead.length > 0 ? ahead : all;
+  const tiers = [
+    pool.filter((r) => r.runners?.some((x) => (x.win_odds ?? 0) > 0)),
+    pool.filter((r) => (r.runners?.length ?? 0) > 0),
+    pool.filter((r) => (r.nominees?.length ?? 0) > 0),
+    pool,
+  ];
+  const best = tiers.find((t) => t.length > 0) ?? [];
+  const rank = (r: LiveRace) => GRADE_RANK[gradeOf(r) ?? ""] ?? 9;
+  return (
+    [...best].sort(
+      (a, b) =>
+        rank(a) - rank(b) ||
+        normalizeDate(a.date ?? "").localeCompare(normalizeDate(b.date ?? "")) ||
+        b.race_no - a.race_no,
+    )[0] ?? null
+  );
+}
+
+/**
  * Filter `races` to graded (G1/G2/G3) upcoming (JST date >= today), sorted by
  * grade rank (G1→G2→G3), then date, then race_no. Stable on ties. Returns a new
  * array; never mutates input. Empty/undefined input → [].

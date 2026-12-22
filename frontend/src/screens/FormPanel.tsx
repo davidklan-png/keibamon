@@ -135,7 +135,7 @@ export function FormPanelView(props: FormPanelViewProps) {
 export interface FormPanelProps {
   raceId: string;
   horse: {
-    umaban: number;
+    umaban: number | null;
     name: string;
     jockeyId?: string | null;
     jockeyName?: string | null;

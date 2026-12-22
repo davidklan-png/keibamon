@@ -63,6 +63,13 @@ export const en = {
     // strip as "Race context" rather than reading the fragments flat).
     contextBar: "Race context",
     entriesPending: "Entries pending",
+    // ADR-0020: nominated horses, before numbers are drawn.
+    nominees: "Nominated horses",
+    nomineesCount: "{count} nominated",
+    forecastOdds: "Forecast odds",
+    jockeyUndecided: "Jockey TBD",
+    preDrawBanner: "Horse numbers aren't drawn yet, and not every nominated horse will run. Odds shown are netkeiba's forecast, not market prices. Marks you add now carry over.",
+    preDrawHint: "Tickets open once horse numbers are drawn.",
     // ADR-0016: inline runner-row mark control. aria-label for the unmarked
     // badge (visible to screen readers); the marked badge reuses
     // form.intuition.<kind> as its aria-label.

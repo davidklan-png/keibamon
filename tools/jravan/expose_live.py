@@ -21,6 +21,8 @@ floor between discovery cycles, not a license to hammer. Ctrl-C to stop.
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import re
 import sys
 import time
@@ -35,6 +37,7 @@ from keibamon_core.adapters import netkeiba_http  # noqa: E402
 from keibamon_core.adapters.netkeiba_discovery import discover_card  # noqa: E402
 from keibamon_core.adapters.netkeiba_entries import (  # noqa: E402
     parse_entries_payload,
+    parse_nominees_payload,
     parse_race_condition,
 )
 from keibamon_core.adapters.netkeiba_payouts import parse_payouts_payload  # noqa: E402
@@ -46,7 +49,7 @@ from keibamon_core.live.snapshot import (  # noqa: E402
 )
 from keibamon_core.polling.netkeiba import (  # noqa: E402
     fetch_odds_payload,
-    parse_odds_payload,
+    parse_win_odds_by_key,
 )
 from publish_d1 import (  # noqa: E402
     fetch_race_card_max,
@@ -69,86 +72,138 @@ def _today_jst() -> str:
     return datetime.now(_JST).strftime("%Y%m%d")
 
 
-def in_window(now_jst: datetime, window: str) -> bool:
-    """Is ``now`` (JST) inside the named publish window? (ADR-0006 scheduling.)
+# How far ahead the register window looks. netkeiba lists a card about a week out.
+HORIZON_DAYS = 7
+# Mon-Wed the only news is a nomination or a jockey change, so don't re-scrape
+# ~50 pages every 30 min for it. From FRESH_LEAD_DAYS before a card (declaration
+# + draw) every fire counts.
+FRESH_LEAD_DAYS = 2
+EARLY_REFRESH = timedelta(hours=3)
 
-    Pure + testable so the launchd agents can fire on a coarse StartInterval and
-    this gate decides whether there is actually anything to do — off-window fires
-    exit in milliseconds, and a stray manual/launchd run can't publish at the
-    wrong time. Weekday(): Mon=0 .. Sun=6.
 
-      register : Thursday or Friday, ANY hour. JRA's shutuba (出走馬) finalizes
-                 Thursday — the publish time wanders inside the 13:00-16:00 JST
-                 band week-to-week, so an hour gate on Thursday would miss early
-                 publishes (the 2026-06-25 case: weekend G3 rosters were already
-                 public at 13:00 JST but the old Thu 14:00-17:59 gate let the
-                 launchd agent skip every fire before 14:00). The launchd
-                 agent's 30-min StartInterval is the actual sample cadence; this
-                 function only decides whether a fire is allowed to do real
-                 work. ``--skip-empty`` plus the completeness guard
-                 (``race_card_max``) protect the snapshot when a fire lands
-                 before netkeiba has published. Saturday/Sunday morning is
-                 owned by the ``race`` window (the two windows don't overlap).
-      race     : Sat/Sun 09:00-18:59 JST. The 9:00-17:00 portion covers the
-                 race-day odds feed (JRA updates ~every 120s; last race on a
-                 Sat/Sun card is typically 15:30-16:00). The 17:00-18:59
-                 extension (ADR-0007 R2 Task 2) catches late 確定: a race
-                 that finishes near 16:00 + a 30+min 審議 can confirm after
-                 the old 17:00 cutoff. Without the extension, those races
-                 never attached a result block, so the Phase-4 sweep couldn't
-                 settle them. The cycle is full (entries+odds+result), not
-                 result-only — see R2 prompt's Option A vs B trade-off.
-      any      : always (no gate)
+def _day(now_jst: datetime, offset: int = 0) -> str:
+    return (now_jst + timedelta(days=offset)).strftime("%Y%m%d")
+
+
+def plan_cycle(
+    now_jst: datetime, window: str, known_dates: set[str]
+) -> tuple[list[str] | None, str]:
+    """Which dates should this fire work on? ``(None, reason)`` = do nothing.
+
+    ``known_dates`` are the race dates we have already published (from
+    ``race_card_max``). Race days come from that data, NOT from the weekday: JRA
+    also races on holiday Mondays and right after New Year (2027-01-04 Mon and
+    2027-01-05 Tue), which the old Sat/Sun rule never published at all.
+
+      register : any day that is not a race day. Returns today..today+7 as
+                 candidates; the caller drops the ones without a card. The
+                 morning after a race day is left alone so the results stay up.
+      race     : race days 09:00-18:59 JST. The hours after ~16:30 catch a late
+                 確定 (ADR-0007 R2). Includes the next two days when they are also
+                 race days, so Saturday keeps Sunday (and a holiday Monday) up.
+      any      : today, no gate (manual use).
+
+    The two scheduled windows never both own a known race day, so they cannot
+    overwrite each other's snapshot with a different set of dates.
     """
-    if window in ("", "any"):
-        return True
-    wd, h = now_jst.weekday(), now_jst.hour
+    today = _day(now_jst)
     if window == "race":
-        return wd in (5, 6) and 9 <= h < 19
+        ahead = {d for d in known_dates if d >= today}
+        # Nothing recorded (first run, or the D1 read failed): assume the normal
+        # weekend rather than lose a race day.
+        assumed = not ahead and now_jst.weekday() in (5, 6)
+        if today not in known_dates and not assumed:
+            return None, "not a race day"
+        if not 9 <= now_jst.hour < 19:
+            return None, "outside race hours"
+        if assumed:
+            return ([today, _day(now_jst, 1)] if now_jst.weekday() == 5 else [today]), ""
+        return [today] + [d for d in (_day(now_jst, 1), _day(now_jst, 2)) if d in ahead], ""
     if window == "register":
-        # Thursday roster capture: drop the hour gate. See docstring above.
-        return wd in (3, 4)
-    return True  # unknown window name -> don't block
+        if today in known_dates:
+            return None, "race day (race window owns it)"
+        if _day(now_jst, -1) in known_dates and now_jst.hour < 12:
+            return None, "keeping yesterday's results up until noon"
+        return [_day(now_jst, n) for n in range(HORIZON_DAYS + 1)], ""
+    return [today], ""
 
 
-def _live_odds_by_umaban(nk_id: str, race_id: str) -> dict[int, float]:
-    """Best-effort live win odds keyed by umaban. Empty pre-open (or on error)
-    -- a missing pool must never kill the cycle."""
+def _snapshot_dates(snap: dict | None) -> set[str]:
+    return {str(r["date"]) for r in (snap or {}).get("races", []) if r.get("date")}
+
+
+def register_refresh_due(existing: dict | None, now_jst: datetime) -> bool:
+    """Is a register-window cycle worth its ~50 fetches right now?"""
+    upcoming = sorted(d for d in _snapshot_dates(existing) if d >= _day(now_jst))
+    if not upcoming or upcoming[0] <= _day(now_jst, FRESH_LEAD_DAYS):
+        return True
     try:
-        payload = fetch_odds_payload(nk_id, "1")
-        recs = parse_odds_payload(
-            payload,
-            race_id=race_id,
-            raw_uri=f"netkeiba:{nk_id}",
-            captured_at=datetime.now(timezone.utc),
+        published = datetime.fromisoformat(
+            existing["meta"]["published_at"].replace("Z", "+00:00")
         )
-    except Exception as exc:  # noqa: BLE001 - one race must not kill the loop
-        print(f"  {race_id}: odds fetch skipped ({exc!r})")
-        return {}
-    out: dict[int, float] = {}
-    for r in recs:
-        uma, win = r.get("horse_number"), r.get("win_odds")
-        if uma is not None and win:
-            out[uma] = win
+        return now_jst - published >= EARLY_REFRESH
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return True
+
+
+def dates_with_cards(candidates: list[str], trusted: set[str]) -> list[str]:
+    """Drop candidate dates that have no card. One GET per unknown date; dates we
+    already know about are kept without asking (the full discovery re-reads them)."""
+    out = []
+    for d in candidates:
+        if d in trusted:
+            out.append(d)
+            continue
+        try:
+            if discover_card(d, attempts=1):
+                out.append(d)
+        except Exception as exc:  # noqa: BLE001 - next fire retries this date
+            print(f"  {d}: card probe failed ({exc!r})")
     return out
 
 
-def _entries_for(nk_id: str) -> tuple[list[dict], dict | None]:
-    """Scrape one shutuba page -> (entry runner dicts, race condition).
+def _win_odds_for(nk_id: str, race_id: str) -> tuple[bool, dict[str, float]]:
+    """Best-effort ``(is_forecast, {odds_key: win_odds})``. Empty pre-open (or on
+    error) -- a missing pool must never kill the cycle."""
+    try:
+        return parse_win_odds_by_key(fetch_odds_payload(nk_id, "1"))
+    except Exception as exc:  # noqa: BLE001 - one race must not kill the loop
+        print(f"  {race_id}: odds fetch skipped ({exc!r})")
+        return False, {}
 
-    The same fetch yields both runner rows and the race-day track condition
-    (馬場状態). Race condition is ``None`` until JRA posts it race-morning;
-    runners may be empty on a cancelled/missing page. Both degrade gracefully.
+
+def _with_forecast(rows: list[dict], forecast: dict[str, float]) -> list[dict]:
+    """Attach netkeiba's forecast odds as ``est_odds``.
+
+    All-or-nothing on the page's own odds keys. Those are unpadded slots before
+    the draw ("7") and padded umaban after ("07"), so a forecast still keyed by
+    the old slots cannot land on a freshly numbered card's wrong horses: any key
+    the page doesn't have rejects the lot, and the app shows no estimate.
+    """
+    if not forecast or not set(forecast) <= {r.get("odds_key") for r in rows}:
+        return rows
+    return [{**r, "est_odds": forecast.get(r["odds_key"], r.get("est_odds"))} for r in rows]
+
+
+def _entries_for(nk_id: str) -> tuple[list[dict], list[dict], dict | None] | None:
+    """Scrape one shutuba page -> (numbered runners, nominees, race condition).
+
+    At most one of the two lists is non-empty: nominees until the draw, runners
+    after it. Both are empty when no horses are listed yet. The condition is
+    ``None`` until JRA posts it race-morning. Returns ``None`` when the fetch
+    itself failed, so the caller can tell "no horses" from "don't know".
     """
     try:
         url = f"https://race.netkeiba.com/race/shutuba.html?race_id={nk_id}"
         body, _ = netkeiba_http.fetch_payload(url)
-        runners = parse_entries_payload(body, nk_id)
-        condition = parse_race_condition(body)
-        return runners, condition
+        return (
+            parse_entries_payload(body, nk_id),
+            parse_nominees_payload(body),
+            parse_race_condition(body),
+        )
     except Exception as exc:  # noqa: BLE001
-        print(f"  {nk_id}: entries fetch skipped ({exc!r})")
-        return [], None
+        print(f"  {nk_id}: entries fetch failed ({exc!r}); keeping the previous field")
+        return None
 
 
 def _parse_surface_distance(
@@ -249,27 +304,6 @@ def _maybe_result(
     return block
 
 
-def _upcoming_weekend_dates(now_jst: datetime) -> list[str]:
-    """Return the next Saturday/Sunday card dates from ``now``.
-
-    Friday registration should expose both weekend cards. Saturday race-day
-    should keep tomorrow visible too, so users can select Sunday's G3s without
-    waiting for a separate publish key.
-    """
-    days_until_sat = (5 - now_jst.weekday()) % 7
-    sat = (now_jst + timedelta(days=days_until_sat)).date()
-    sun = sat + timedelta(days=1)
-    return [sat.strftime("%Y%m%d"), sun.strftime("%Y%m%d")]
-
-
-def _default_dates(now_jst: datetime, window: str) -> list[str]:
-    if window == "register":
-        return _upcoming_weekend_dates(now_jst)
-    if window == "race" and now_jst.weekday() == 5:
-        return _upcoming_weekend_dates(now_jst)
-    return [now_jst.strftime("%Y%m%d")]
-
-
 def _races_for_date(
     date_yyyymmdd: str,
     *,
@@ -293,9 +327,25 @@ def _races_for_date(
     prior_by_race_id = prior_by_race_id or {}
     races = []
     for d in discovered:
-        entries, condition = _entries_for(d.numeric_id)
-        odds = _live_odds_by_umaban(d.numeric_id, d.canonical_race_id) if entries else {}
-        runners = merge_entries_and_odds(entries, odds)
+        prior_race = prior_by_race_id.get(d.canonical_race_id) or {}
+        page = _entries_for(d.numeric_id)
+        if page is None:
+            entries = [
+                {**r, "est_odds": r.get("win_odds_est")} for r in prior_race.get("runners") or []
+            ]
+            nominees = prior_race.get("nominees") or []
+            condition = {"going": prior_race.get("going")}
+        else:
+            entries, nominees, condition = page
+        live: dict[int, float] = {}
+        if entries or nominees:
+            is_forecast, odds = _win_odds_for(d.numeric_id, d.canonical_race_id)
+            if is_forecast:
+                entries = _with_forecast(entries, odds)
+                nominees = _with_forecast(nominees, odds)
+            elif entries:
+                live = {int(k): v for k, v in odds.items()}
+        runners = merge_entries_and_odds(entries, live)
         surface, distance_m = _parse_surface_distance(d.distance)
         race: dict = {
             "date": d.date_yyyymmdd,
@@ -311,6 +361,7 @@ def _races_for_date(
             # JRA posts it race-morning. Normalized to firm/good/soft/heavy.
             "going": condition.get("going") if condition else None,
             "runners": runners,
+            "nominees": nominees,
         }
         # ADR-0007 R1: best-effort attach a `result` block for finished races.
         # snapshot.build_race flips status to "result" when the key is present;
@@ -329,8 +380,7 @@ def _races_for_date(
         else:
             # R4: carry forward a prior captured result so a transient fetch
             # miss or post-time gate doesn't drop already-official results.
-            prior_race = prior_by_race_id.get(d.canonical_race_id)
-            prior_result = (prior_race or {}).get("result")
+            prior_result = prior_race.get("result")
             if prior_result:
                 race["result"] = prior_result
                 race["result_source"] = "prior"  # provenance for the audit trail
@@ -351,19 +401,32 @@ def build_dates(
 ) -> dict:
     """Discover + scrape + assemble one snapshot across one or more race dates.
 
-    ``prior_snapshot`` (R4 fix): if provided, per-race result blocks that
-    can't be freshly fetched are carried forward from this snapshot. See
-    ``_races_for_date`` for the rationale.
+    ``prior_snapshot`` (R4 fix): if provided, whatever can't be freshly fetched
+    (a result block, one race's field, or a whole date's card) is carried
+    forward from it. See ``_races_for_date`` for the rationale. The per-venue
+    guard only compares venues that ARE in the new snapshot, so without the
+    whole-date case a failed index fetch would silently drop, say, all of Sunday.
     """
     prior_by_race_id: dict[str, dict] = {}
     if prior_snapshot:
         for r in prior_snapshot.get("races", []):
             rid = r.get("race_id")
-            if rid and r.get("result"):
+            if rid:
                 prior_by_race_id[rid] = r
     races: list[dict] = []
     for date in dates_yyyymmdd:
-        races.extend(_races_for_date(date, prior_by_race_id=prior_by_race_id))
+        prior_card = [r for r in prior_by_race_id.values() if r.get("date") == date]
+        try:
+            card = _races_for_date(date, prior_by_race_id=prior_by_race_id)
+        except Exception as exc:  # noqa: BLE001
+            if not prior_card:
+                raise
+            print(f"  {date}: discovery failed ({exc!r})")
+            card = []
+        if not card and prior_card:
+            print(f"  {date}: no card returned; keeping the {len(prior_card)} races already up")
+            card = prior_card
+        races.extend(card)
     meta_date = dates_yyyymmdd[0] if len(dates_yyyymmdd) == 1 else ",".join(dates_yyyymmdd)
     return build_live_snapshot(races, date=meta_date, source="netkeiba-live")
 
@@ -500,9 +563,12 @@ def partial_flag(
     cycle log so an operator sees the flag at publish time.
     """
     new_counts = _race_counts_by_date_venue(new)
+    # Before the draw netkeiba lists only part of the card, so a short venue is
+    # normal, not a truncated scrape.
+    early = {r.get("date") for r in (new or {}).get("races", []) if r.get("nominees")}
     warnings = []
     for (date, venue), n in sorted(new_counts.items()):
-        if n < STRUCTURAL_VENUE_FLOOR:
+        if n < STRUCTURAL_VENUE_FLOOR and date not in early:
             warnings.append(f"{date}|{venue}: {n} races (below floor {STRUCTURAL_VENUE_FLOOR})")
     return bool(warnings), warnings
 
@@ -526,12 +592,27 @@ def main() -> None:
         choices=["any", "race", "register"],
         help="only act inside this JST publish window; exit fast otherwise",
     )
+    ap.add_argument(
+        "--dry-run",
+        metavar="FILE",
+        help="scrape one cycle and write the snapshot to FILE; never touches D1",
+    )
     args = ap.parse_args()
+    explicit = args.dates or args.date
+    explicit_dates = [d.strip() for d in explicit.split(",") if d.strip()] if explicit else None
+
+    if args.dry_run:
+        now_jst = datetime.now(_JST)
+        planned, reason = plan_cycle(now_jst, args.window, set())
+        if not explicit_dates and planned is None:
+            sys.exit(f"nothing to do: {reason}")
+        snap = build_dates(explicit_dates or dates_with_cards(planned, set()))
+        Path(args.dry_run).write_text(json.dumps(snap, ensure_ascii=False, indent=1), "utf-8")
+        print(f"dry run: {snap['meta']['counts']} -> {args.dry_run}")
+        return
 
     # Fail fast if creds are missing -- push_to_d1 reads CF_* via os.environ and
     # would otherwise fail silently every cycle (the cross-shell trap in CLAUDE.md).
-    import os
-
     missing = [k for k in ("CF_ACCOUNT_ID", "CF_D1_DATABASE_ID", "CF_API_TOKEN") if not os.environ.get(k)]
     if missing:
         sys.exit(f"missing required env vars: {', '.join(missing)}")
@@ -539,18 +620,22 @@ def main() -> None:
     print(f"expose_live: publishing registered races every {args.interval}s (Ctrl-C to stop)")
     while True:
         now_jst = datetime.now(_JST)
-        if not in_window(now_jst, args.window):
-            print(f"[{now_jst:%a %H:%M} JST] outside {args.window} window — skip")
+        # Tiny D1 read: which nearby dates are race days? Runs on every fire, so
+        # it must stay cheap -- the full snapshot is only fetched once we act.
+        known: set[str] = set()
+        if args.window in ("race", "register"):
+            try:
+                near = [_day(now_jst, n) for n in range(-1, HORIZON_DAYS + 1)]
+                known = {d for d, _venue in fetch_race_card_max(near)}
+            except Exception as known_exc:  # noqa: BLE001 - plan_cycle has a fallback
+                print(f"  race-day lookup failed ({known_exc!r}); assuming a normal week")
+        dates, reason = plan_cycle(now_jst, args.window, known)
+        if dates is None:
+            print(f"[{now_jst:%a %H:%M} JST] {args.window} window: {reason} — skip")
             if args.once:
                 break
             time.sleep(max(5, args.interval))
             continue
-        if args.dates:
-            dates = [d.strip() for d in args.dates.split(",") if d.strip()]
-        elif args.date:
-            dates = [args.date]
-        else:
-            dates = _default_dates(now_jst, args.window)
         try:
             # Fetch the existing snapshot ONCE per cycle -- used by both the
             # completeness guard (per-venue floor) and the result-carry-forward
@@ -563,6 +648,16 @@ def main() -> None:
                     f"({fetch_exc!r}); guard and result-merge will run without prior"
                 )
                 existing = None
+            if explicit_dates:
+                dates = explicit_dates
+            elif args.window == "register":
+                if not register_refresh_due(existing, now_jst):
+                    print(f"[{now_jst:%a %H:%M} JST] register: early card is recent enough — skip")
+                    if args.once:
+                        break
+                    time.sleep(max(5, args.interval))
+                    continue
+                dates = dates_with_cards(dates, known | _snapshot_dates(existing))
             snap = build_dates(dates, prior_snapshot=existing)
             c = snap["meta"]["counts"]
             if args.skip_empty and c["total"] == 0:

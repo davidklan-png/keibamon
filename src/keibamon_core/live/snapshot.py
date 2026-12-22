@@ -7,7 +7,8 @@ returns the snapshot document. All network/lake I/O lives in the CLI
 Race lifecycle exposed to the app::
 
     registered  entries published, no live pari-mutuel odds yet  -> grayed,
-                show estimated odds when netkeiba has rendered one
+                show estimated odds when netkeiba has rendered one.
+                Before the draw the race has ``nominees`` and NO ``runners``.
     open        live win odds present                            -> normal
     result      official result attached                         -> settled
 
@@ -75,9 +76,30 @@ def build_runner(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def build_nominee(raw: dict[str, Any]) -> dict[str, Any]:
+    """One nominated horse whose 馬番 is not drawn yet.
+
+    Has no ``umaban`` key on purpose: every consumer that builds, scores or
+    settles a ticket reads ``runners``, so a nominee cannot be bet on by
+    accident -- including by older app builds that don't know this field.
+    """
+    est = raw.get("est_odds")
+    return {
+        "name": raw.get("horse_name") or raw.get("name"),
+        "horse_id": raw.get("horse_id"),
+        "jockey_id": raw.get("jockey_id"),
+        "jockey_name": raw.get("jockey_name"),
+        "carried_weight_kg": raw.get("carried_weight_kg"),
+        "win_odds_est": _clean_odds(est if est is not None else raw.get("win_odds_est")),
+    }
+
+
 def build_race(raw: dict[str, Any]) -> dict[str, Any]:
     """Assemble one race + derive its status from the runner odds."""
     runners = [build_runner(r) for r in (raw.get("runners") or [])]
+    # Nominees only exist until the numbered card does.
+    nominees = [] if runners else [build_nominee(n) for n in (raw.get("nominees") or [])]
+    nominees.sort(key=lambda n: (n["win_odds_est"] or float("inf"), n["name"] or ""))
     has_live = any(r["odds_is_live"] for r in runners)
     result = raw.get("result")
     if result:
@@ -109,6 +131,7 @@ def build_race(raw: dict[str, Any]) -> dict[str, Any]:
         "status": status,
         "result": result,
         "runners": runners,
+        "nominees": nominees,
     }
 
 

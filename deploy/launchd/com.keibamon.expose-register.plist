@@ -4,10 +4,10 @@
 <!--
   Keibamon registration agent (ADR-0006).
 
-  Fires every 1800s (30 min); the tool's JST window guard (window=register)
-  makes every fire a no-op except Thu 14:00-17:59 JST (special-G1 numbered
-  entries) and Fri 10:00-21:59 JST (weekend numbered entries + estimated odds),
-  when it discovers registered races and publishes them grayed with estimates.
+  Fires every 1800s (30 min); expose_live.plan_cycle decides whether there is
+  work (ADR-0020). It publishes the next 7 days' cards on any day that is not a
+  race day: about every 3 hours while the card is only nominations, and on every
+  fire from two days out, when the field is declared and the numbers are drawn.
   Not a long-lived poller; each fire is a short-lived process that exits.
 
   Install (adjust paths if your home/repo differ):

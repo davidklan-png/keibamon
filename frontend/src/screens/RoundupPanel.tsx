@@ -202,6 +202,7 @@ function EmptyRoundup() {
               {upcoming.map((r) => {
                 const grade = (r.grade_label || "").toUpperCase();
                 const runnerCount = r.runners?.length || 0;
+                const nomineeCount = r.nominees?.length || 0;
                 return (
                   <li
                     key={`${r.race_id ?? r.date ?? ""}-${r.race_no}`}
@@ -219,6 +220,10 @@ function EmptyRoundup() {
                     {runnerCount > 0 ? (
                       <span className="roundup-upcoming-meta">
                         {tFmt("race.runnersCount", { count: runnerCount })}
+                      </span>
+                    ) : nomineeCount > 0 ? (
+                      <span className="roundup-upcoming-meta">
+                        {tFmt("race.nomineesCount", { count: nomineeCount })}
                       </span>
                     ) : (
                       <span className="entries-pending-chip">

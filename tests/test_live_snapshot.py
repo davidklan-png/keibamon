@@ -15,6 +15,7 @@ from pathlib import Path
 
 from keibamon_core.adapters.netkeiba_entries import (
     parse_entries_payload,
+    parse_nominees_payload,
     parse_race_condition,
 )
 from keibamon_core.live.snapshot import (
@@ -23,6 +24,7 @@ from keibamon_core.live.snapshot import (
     build_runner,
     merge_entries_and_odds,
 )
+from keibamon_core.polling.netkeiba import parse_win_odds_by_key
 
 FIXTURES = Path(__file__).parent / "fixtures" / "netkeiba"
 
@@ -183,62 +185,69 @@ def test_est_odds_parser_returns_none_for_placeholder():
     assert all(r["est_odds"] is None for r in runners)  # all placeholders
 
 
-def test_publish_window_guard():
-    """ADR-0006 scheduling: launchd fires coarsely; the guard decides if there's
-    anything to do, so off-window fires are no-ops."""
+def _jst(*a):
     from datetime import datetime
     from zoneinfo import ZoneInfo
 
-    jst = ZoneInfo("Asia/Tokyo")
-    win = _load_expose_live().in_window
-
-    def at(y, mo, d, h):
-        return datetime(y, mo, d, h, 0, tzinfo=jst)
-
-    # register: Thursday or Friday, ANY hour (Thursday roster capture — JRA's
-    # shutuba finalizes Thursday with a publish time that wanders inside the
-    # 13:00-16:00 JST band; an hour gate would miss early publishes).
-    assert win(at(2026, 6, 19, 11), "register") is True   # Fri
-    assert win(at(2026, 6, 19, 9), "register") is True    # Fri early — now allowed
-    assert win(at(2026, 6, 19, 23), "register") is True   # Fri late — now allowed
-    assert win(at(2026, 6, 18, 15), "register") is True   # Thu afternoon
-    assert win(at(2026, 6, 18, 12), "register") is True   # Thu before 14:00 — now allowed
-    assert win(at(2026, 6, 18, 0), "register") is True    # Thu small hours — now allowed
-    assert win(at(2026, 6, 17, 15), "register") is False  # Wed — still off
-    assert win(at(2026, 6, 20, 8), "register") is False   # Sat morning — race window owns it
-    # race: Sat/Sun 09:00-18:59 JST. The 17:00-18:59 extension (R2 Task 2)
-    # catches late 確定: a race that finishes near 16:00 + a 30+min 審議
-    # can confirm after the old 17:00 cutoff.
-    assert win(at(2026, 6, 20, 10), "race") is True        # Sat morning
-    assert win(at(2026, 6, 20, 16), "race") is True        # Sat late afternoon
-    assert win(at(2026, 6, 20, 17), "race") is True        # Sat extended window (R2)
-    assert win(at(2026, 6, 20, 18), "race") is True        # Sat last extended hour
-    assert win(at(2026, 6, 20, 19), "race") is False       # Sat post-window
-    assert win(at(2026, 6, 19, 12), "race") is False       # Fri not a race day
-    # any: never gated
-    assert win(at(2026, 6, 17, 3), "any") is True
+    return datetime(*a, tzinfo=ZoneInfo("Asia/Tokyo"))
 
 
-def test_expose_live_default_dates_include_weekend_cards():
-    """Scheduled register/Saturday race runs publish Sat+Sun, so tomorrow's
-    graded races keep their own date and can be surfaced in the app."""
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
+def test_plan_cycle_register_runs_every_non_race_day():
+    """The 2026-12-22 bug: a Tuesday showed last Sunday's results because the
+    register window only opened Thu/Fri."""
+    plan = _load_expose_live().plan_cycle
+    dates, _ = plan(_jst(2026, 12, 22, 16), "register", {"20261220"})
+    assert dates[0] == "20261222" and "20261227" in dates and len(dates) == 8
 
-    jst = ZoneInfo("Asia/Tokyo")
-    mod = _load_expose_live()
 
-    assert mod._default_dates(datetime(2026, 6, 19, 12, tzinfo=jst), "register") == [
-        "20260620",
-        "20260621",
-    ]
-    assert mod._default_dates(datetime(2026, 6, 20, 10, tzinfo=jst), "race") == [
-        "20260620",
-        "20260621",
-    ]
-    assert mod._default_dates(datetime(2026, 6, 21, 10, tzinfo=jst), "race") == [
-        "20260621",
-    ]
+def test_plan_cycle_keeps_results_up_the_morning_after():
+    plan = _load_expose_live().plan_cycle
+    assert plan(_jst(2026, 12, 21, 9), "register", {"20261220"})[0] is None
+    assert plan(_jst(2026, 12, 21, 12), "register", {"20261220"})[0] is not None
+
+
+def test_plan_cycle_race_days_come_from_the_card_not_the_weekday():
+    plan = _load_expose_live().plan_cycle
+    known = {"20270104", "20270105"}  # Mon + Tue: the New Year cards
+    assert plan(_jst(2027, 1, 4, 10), "race", known)[0] == ["20270104", "20270105"]
+    assert plan(_jst(2027, 1, 5, 10), "race", known)[0] == ["20270105"]
+    # ... and the weekend before them has no racing, so register keeps going.
+    assert plan(_jst(2027, 1, 2, 10), "race", known)[0] is None
+    assert "20270104" in plan(_jst(2027, 1, 2, 10), "register", known)[0]
+
+
+def test_plan_cycle_windows_never_share_a_race_day():
+    plan = _load_expose_live().plan_cycle
+    known = {"20261226", "20261227"}
+    for hour in range(24):
+        now = _jst(2026, 12, 26, hour)
+        assert plan(now, "register", known)[0] is None
+        assert (plan(now, "race", known)[0] is not None) is (9 <= hour < 19)
+    assert plan(_jst(2026, 12, 26, 10), "race", known)[0] == ["20261226", "20261227"]
+    assert plan(_jst(2026, 12, 27, 10), "race", known)[0] == ["20261227"]
+
+
+def test_plan_cycle_without_history_assumes_a_normal_weekend():
+    plan = _load_expose_live().plan_cycle
+    assert plan(_jst(2026, 6, 20, 10), "race", set())[0] == ["20260620", "20260621"]
+    assert plan(_jst(2026, 6, 21, 10), "race", set())[0] == ["20260621"]
+    assert plan(_jst(2026, 6, 19, 12), "race", set())[0] is None
+    assert plan(_jst(2026, 6, 17, 3), "any", set())[0] == ["20260617"]
+
+
+def test_register_refresh_is_slow_early_and_every_fire_near_the_draw():
+    due = _load_expose_live().register_refresh_due
+
+    def snap(date, published):
+        return {"meta": {"published_at": published}, "races": [{"date": date}]}
+
+    now = _jst(2026, 12, 22, 16)  # 07:00Z, card is 4 days out
+    assert due(None, now) is True
+    assert due(snap("20261220", "2026-12-22T06:59:00Z"), now) is True  # nothing upcoming
+    assert due(snap("20261226", "2026-12-22T06:00:00Z"), now) is False
+    assert due(snap("20261226", "2026-12-22T03:59:00Z"), now) is True
+    thu = _jst(2026, 12, 24, 16)
+    assert due(snap("20261226", "2026-12-24T06:59:00Z"), thu) is True
 
 
 def test_parse_surface_distance_handles_index_cell_forms():
@@ -273,52 +282,97 @@ def test_est_odds_parser_captures_rendered_number():
     assert runners[0]["est_odds"] == 3.4
 
 
-def test_thursday_pre_entries_layout_umaban_recovered_from_mark_id():
-    """Thursday roster capture (2026-06-25). The Thursday-before-race shutuba
-    page renders EMPTY Umaban + Waku cells server-side; the umaban is filled
-    client-side by JS, but it's recoverable from the row's select control
-    (``id="mark_N"``). Race-week layouts (the existing fixture) keep the
-    populated cell, so this test pins the fallback in isolation."""
-    # Mirrors the live 2026-06-25 函館記念 shutuba row structure (trimmed).
-    row = (
-        '<tr class="HorseList" id="tr_1">'
-        '<td class="Waku Txt_C"><span></span></td>'
-        '<td class="Umaban Txt_C"></td>'
-        '<td class="CheckMark Horse_Select">'
-        '<select class="makeMeFancy_1" name="1" id="mark_1" style="display: none;">'
-        '<option value="_0">--</option></select>'
-        "</td>"
-        '<td class="HorseInfo"><span class="HorseName">'
-        '<a href="https://db.netkeiba.com/horse/2017104756" target="_blank" '
-        'title="アラタ">アラタ</a></span></td>'
-        '<td class="Barei Txt_C">牡9</td>'
-        '<td class="Txt_C">58.0</td>'
-        '<td class="Jockey">'
-        '<a href="https://db.netkeiba.com/jockey/result/recent/01096/" '
-        'target="_blank" title="大野"> 大野</a></td>'
-        '<td class="Txt_R Popular"><span id="odds-1_1">---.-</span></td>'
-        "</tr>"
+def test_predraw_page_yields_nominees_and_no_horse_numbers():
+    """ADR-0020. Real Arima Kinen page, Tuesday before the draw. This replaces a
+    test that pinned the opposite: a umaban "recovered" from ``mark_N``."""
+    html = (FIXTURES / "shutuba_predraw_202606050811.html").read_text(encoding="utf-8")
+    assert parse_entries_payload(html, "202606050811") == []
+    noms = parse_nominees_payload(html)
+    assert len(noms) == 21
+    by_name = {n["horse_name"]: n for n in noms}
+    assert by_name["ダノンデサイル"]["jockey_name"] == "戸崎圭"
+    assert by_name["ダノンデサイル"]["horse_id"] == "2021105143"
+    assert by_name["アクアヴァーナル"]["jockey_name"] is None  # rider undecided
+    assert not any("horse_number" in n or "umaban" in n for n in noms)
+
+
+def test_row_slot_id_is_not_the_umaban():
+    """The evidence: on a finished race netkeiba still carries the old slot ids,
+    and they don't match the numbers the horses ran under."""
+    import re
+
+    html = (FIXTURES / "shutuba_postrace_202606050611.html").read_text(encoding="utf-8")
+    runners = parse_entries_payload(html, "202606050611")
+    slots = [int(n) for n in re.findall(r'id="mark_(\d+)"', html)]
+    umaban = [r["horse_number"] for r in runners]
+    assert len(slots) == len(umaban) > 0
+    assert umaban == list(range(1, len(umaban) + 1))
+    assert slots != umaban
+    assert parse_nominees_payload(html) == []  # numbered card -> no nominees
+
+
+def test_forecast_odds_are_never_live():
+    text = (FIXTURES / "odds_yoso_202606050811.json").read_text(encoding="utf-8")
+    is_forecast, odds = parse_win_odds_by_key(text)
+    assert is_forecast is True and len(odds) == 21
+    live = (FIXTURES / "odds_202605030211.json").read_text(encoding="utf-8")
+    assert parse_win_odds_by_key(live)[0] is False
+
+
+def test_forecast_join_rejects_a_different_page_state():
+    """Between the draw and the opening of sales a forecast could still be keyed
+    by the old slots. Any key the page lacks rejects the whole forecast."""
+    join = _load_expose_live()._with_forecast
+    predraw = [{"odds_key": "1"}, {"odds_key": "10"}]
+    assert [r["est_odds"] for r in join(predraw, {"1": 3.6, "10": 9.9})] == [3.6, 9.9]
+    numbered = [{"odds_key": "01"}, {"odds_key": "10"}]
+    assert not any("est_odds" in r for r in join(numbered, {"1": 3.6, "10": 9.9}))
+
+
+def _stub_scrape(monkeypatch, mod, *, shutuba, odds, cards):
+    from keibamon_core.adapters.netkeiba_discovery import DiscoveredRace
+
+    def discover(date, **_kw):
+        if date not in cards:
+            return []
+        return [DiscoveredRace("202606050811", f"jra-{date}-06-11", date, "06", 11,
+                               "G1", "15:40", "芝2500m", 21, "有馬記念")]
+
+    def fetch(_url):
+        if shutuba is None:
+            raise OSError("boom")
+        return shutuba, {}
+
+    monkeypatch.setattr(mod, "discover_card", discover)
+    monkeypatch.setattr(mod.netkeiba_http, "fetch_payload", fetch)
+    monkeypatch.setattr(mod, "fetch_odds_payload", lambda *_a: odds)
+    monkeypatch.setattr(mod, "_maybe_result", lambda *_a, **_k: None)
+
+
+def test_arima_is_published_before_the_draw(monkeypatch):
+    mod = _load_expose_live()
+    _stub_scrape(
+        monkeypatch, mod, cards={"20261227"},
+        shutuba=(FIXTURES / "shutuba_predraw_202606050811.html").read_text(encoding="utf-8"),
+        odds=(FIXTURES / "odds_yoso_202606050811.json").read_text(encoding="utf-8"),
     )
-    runners = parse_entries_payload(row, "202602010611")
-    assert len(runners) == 1
-    r = runners[0]
-    # Umaban RECOVERED from the mark_1 id (not the empty cell).
-    assert r["horse_number"] == 1
-    # Horse identity intact.
-    assert r["horse_id"] == "2017104756"
-    assert r["horse_name"] == "アラタ"
-    # Jockey name + id from the title attribute (latent bug fix — the old regex
-    # required /CODE/"> which never matched real netkeiba anchors with target=
-    # and title= attributes between the href and the >).
-    assert r["jockey_id"] == "01096"
-    assert r["jockey_name"] == "大野"
-    # No estimated odds yet (Thursday pre-market) — placeholder stays None.
-    assert r["est_odds"] is None
-    # Wakuban stays None on the pre-entries layout (gate is JS-filled).
-    assert r["gate"] is None
+    snap = mod.build_dates(["20261227"])
+    race = snap["races"][0]
+    assert race["status"] == "registered"  # a forecast must not open the race
+    assert race["runners"] == []
+    assert len(race["nominees"]) == 21
+    top = race["nominees"][0]
+    assert (top["name"], top["win_odds_est"]) == ("ダノンデサイル", 3.6)
+    assert "umaban" not in top and "odds_key" not in top
+    assert mod.partial_flag(snap)[0] is False  # one race listed is normal this early
 
-
-
+    # A failed entries fetch, or a whole date going missing, keeps what is up.
+    _stub_scrape(monkeypatch, mod, cards={"20261227"}, shutuba=None, odds="{}")
+    assert len(mod.build_dates(["20261227"], prior_snapshot=snap)["races"][0]["nominees"]) == 21
+    _stub_scrape(monkeypatch, mod, cards=set(), shutuba=None, odds="{}")
+    kept = mod.build_dates(["20261227"], prior_snapshot=snap)["races"]
+    assert [r["race_id"] for r in kept] == ["jra-20261227-06-11"]
+    assert len(kept[0]["nominees"]) == 21 and kept[0]["post_time"] == "15:40"
 
 
 # ---------------------------------------------------------------------------
@@ -650,3 +704,47 @@ def test_extract_wakuban_against_real_shutuba_fixture():
 
 
 
+
+
+def test_scheduled_register_fire_publishes_the_next_card(monkeypatch, capsys):
+    """End to end through main(): Tuesday, D1 still holding Sunday's results."""
+    import datetime as dt
+
+    mod = _load_expose_live()
+    _stub_scrape(
+        monkeypatch, mod, cards={"20261227"},
+        shutuba=(FIXTURES / "shutuba_predraw_202606050811.html").read_text(encoding="utf-8"),
+        odds=(FIXTURES / "odds_yoso_202606050811.json").read_text(encoding="utf-8"),
+    )
+
+    class Tuesday(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return _jst(2026, 12, 22, 16).astimezone(tz)
+
+    monkeypatch.setattr(mod, "datetime", Tuesday)
+    for name in ("CF_ACCOUNT_ID", "CF_D1_DATABASE_ID", "CF_API_TOKEN"):
+        monkeypatch.setenv(name, "x")
+    d1 = {"snap": {"meta": {"published_at": "2026-12-20T10:01:54Z"},
+                   "races": [{"date": "20261220", "race_id": "old", "venue": "Nakayama"}]},
+          "max": {("20261220", "06"): 12}}
+    monkeypatch.setattr(mod, "fetch_snapshot", lambda **_k: d1["snap"])
+    monkeypatch.setattr(mod, "fetch_race_card_max",
+                        lambda days: {k: v for k, v in d1["max"].items() if k[0] in days})
+    monkeypatch.setattr(mod, "upsert_race_card_max", lambda c: d1["max"].update(c))
+    pushed = []
+    monkeypatch.setattr(mod, "push_to_d1", lambda s, key: (pushed.append(s), d1.update(snap=s)))
+
+    argv = ["expose_live.py", "--once", "--skip-empty", "--window"]
+    monkeypatch.setattr("sys.argv", argv + ["register"])
+    mod.main()
+    assert [r["race_id"] for r in pushed[0]["races"]] == ["jra-20261227-06-11"]
+    assert ("20261227", "06") in d1["max"]
+
+    pushed[0]["meta"]["published_at"] = "2026-12-22T06:30:00Z"  # 30 min ago
+    mod.main()
+    monkeypatch.setattr("sys.argv", argv + ["race"])
+    mod.main()
+    assert len(pushed) == 1
+    out = capsys.readouterr().out
+    assert "recent enough" in out and "not a race day" in out

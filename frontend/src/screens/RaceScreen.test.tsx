@@ -327,3 +327,63 @@ describe("RaceScreen — ADR-0016 runner-row restructure", () => {
     expect(html).toMatch(/class="runner runner-tappable[^"]*"[^>]*aria-pressed=/);
   });
 });
+
+// ADR-0020: before the draw a race has nominees and no runners.
+describe("RaceScreen — nominated horses before the draw", () => {
+  const nominees = [
+    { name: "Horse A", jockey_name: "Tosaki", carried_weight_kg: 58, win_odds_est: 3.6 },
+    { name: "Horse B", jockey_name: null, carried_weight_kg: 56, win_odds_est: null },
+  ];
+  const arima = {
+    date: "20261227", race_no: 11, name: "Arima Kinen", grade_label: "G1",
+    venue: "Nakayama", status: "registered" as const, runners: [], nominees,
+  };
+
+  function html(impressions: ImpressionMap = {}) {
+    setLang("en");
+    return renderToStaticMarkup(
+      <RaceScreen
+        runners={[]}
+        nominees={nominees}
+        raceLabel="Arima Kinen"
+        snap={{ meta: {}, races: [arima] }}
+        snapError=""
+        selectedRaceDate="20261227"
+        selectedRaceKey=""
+        onApplyRace={() => {}}
+        onStandard={() => {}}
+        raceStatus="registered"
+        raceId="jra-20261227-06-11"
+        impressions={impressions}
+        oddsSnapshotAt={null}
+        onSetImpressions={() => {}}
+      />,
+    );
+  }
+
+  it("lists the field by name with forecast odds and no horse number", () => {
+    const out = html();
+    expect(out).toContain("2 nominated");
+    expect(out).toContain("Horse A");
+    expect(out).toContain("Tosaki");
+    expect(out).toContain("Jockey TBD");
+    expect(out).toContain("3.6");
+    expect(out).not.toContain('class="uma"');
+    expect(out).not.toMatch(/race-card[^"]*is-pending/);
+    expect(out).not.toContain("Roster pending");
+  });
+
+  it("keeps ticket building locked", () => {
+    const out = html();
+    expect(out).toMatch(/<button[^>]*btn primary[^>]*disabled=""/);
+    expect(out).toContain("once horse numbers are drawn");
+  });
+
+  it("shows a mark made before the draw", () => {
+    const marked = setImpression({}, "jra-20261227-06-11", "Horse A", {
+      mark: "anchor",
+      umaban: null,
+    });
+    expect(html(marked)).toContain('class="runner-row is-anchor has-mark"');
+  });
+});

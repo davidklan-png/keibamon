@@ -29,6 +29,21 @@ export interface LiveRunner {
   gate?: number | null;
 }
 
+/**
+ * A nominated horse whose number (馬番) isn't drawn yet (ADR-0020). There is no
+ * umaban field on purpose: tickets are built from `runners`, so a nominee can
+ * be read about and marked but never bet on.
+ */
+export interface LiveNominee {
+  name: string;
+  horse_id?: string | null;
+  jockey_id?: string | null;
+  jockey_name?: string | null;
+  carried_weight_kg?: number | null;
+  /** netkeiba's forecast, not a market price. */
+  win_odds_est?: number | null;
+}
+
 /** Race lifecycle the app renders against (ADR-0006). */
 export type RaceStatus = "registered" | "open" | "result";
 
@@ -55,6 +70,8 @@ export interface LiveRace {
    */
   result?: RaceResult | null;
   runners?: LiveRunner[];
+  /** Filled only until the draw; empty once `runners` exists. */
+  nominees?: LiveNominee[];
 }
 
 export interface LiveSnapshot {

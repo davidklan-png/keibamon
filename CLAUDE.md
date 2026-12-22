@@ -73,5 +73,8 @@ work — don't guess.
 - Every new signal is judged against the **market baseline** net of takeout
   (`ingestion/market_baseline.py` + `backtest/roi.py`). Mining and going-handling
   both failed that bar; the **odds curve** is the one live hypothesis.
+- **A horse has no number until the draw** (ADR-0020). Pre-draw horses live in
+  `nominees`, never `runners`; never derive a umaban from netkeiba row ids, and
+  never treat `status="yoso"` odds as a market price.
 - Keep the test suite green (`PYTHONPATH=src python -m pytest -q`). New data
   gotchas go in `DATA_TRAPS`.

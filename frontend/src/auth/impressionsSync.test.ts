@@ -159,11 +159,11 @@ describe("rowsToMap — server row → client map conversion", () => {
     expect(Object.keys(map)).toEqual(["r1|B"]);
   });
 
-  it("coerces null umaban to 0 (defensive — server may NULL umaban)", () => {
+  it("keeps a null umaban (marked before the draw, ADR-0020)", () => {
     const rows: ServerImpressionRow[] = [
       { comp_key: "r1|A", mark: "like", umaban: null, odds_when_marked: null, odds_snapshot_at: null, formed_at: 1 },
     ];
-    expect(rowsToMap(rows)["r1|A"].umaban).toBe(0);
+    expect(rowsToMap(rows)["r1|A"].umaban).toBeNull();
   });
 
   it("coerces null odds fields to null (the documented client shape)", () => {

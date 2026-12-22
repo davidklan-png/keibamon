@@ -131,6 +131,21 @@ def _silver_path(lake: LakePaths, table: str) -> Path | None:
     return single if single.exists() else None
 
 
+def _races_relation(lake: LakePaths, races_p: Path) -> str:
+    """Race context from both feeds. JV-Link's ``jravan_races`` stops at
+    2026-07-12; later races exist only in ``netkeiba_races`` (which has no going
+    column). JV-Link wins where both have a race."""
+    cols = "race_id, race_date, racecourse, surface, distance_m, grade_code"
+    jv = f"SELECT {cols}, going, going_wetness FROM {src(races_p)}"
+    nk_p = lake.silver_dataset("netkeiba_races")
+    if not nk_p.exists():
+        return f"({jv})"
+    return (
+        f"({jv} UNION ALL SELECT {cols}, NULL, NULL FROM {src(nk_p)} "
+        f"WHERE race_id NOT IN (SELECT race_id FROM {src(races_p)}))"
+    )
+
+
 # One row per completed start: results joined to (de-duplicated) entries for
 # the horse's name/jockey/trainer, and to races for context. Windows add
 # field_size and the within-race last-3F rank the style proxy uses.
@@ -228,7 +243,7 @@ def _build_rows(lake: LakePaths) -> list[dict[str, Any]]:
     con = connect()
     try:
         sql = _BASE_STARTS_SQL.format(
-            entries=src(entries_p), results=src(results_p), races=src(races_p),
+            entries=src(entries_p), results=src(results_p), races=_races_relation(lake, races_p),
             src_rank_r=_src_rank("r"),
             src_rank_e=_src_rank("e"),
         )

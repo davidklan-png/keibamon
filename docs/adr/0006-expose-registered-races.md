@@ -1,6 +1,7 @@
 # ADR-0006: Expose races on the app the moment they're registered
 
-- **Status:** Accepted
+- **Status:** Accepted; the Scheduling section and the estimated-odds open item
+  are superseded by [[ADR-0020]]
 - **Date:** 2026-06-20
 - **Deciders:** David Klan
 - **Builds on:** the scrape-sourced ingestion + day-index discovery in

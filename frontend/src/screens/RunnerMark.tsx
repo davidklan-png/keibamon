@@ -70,8 +70,12 @@ export interface RunnerMarkProps {
   raceId: string;
   /** Horse name — normalized to the store key (same key FormPanel resolves). */
   horseName: string;
-  /** Stable uma number — stamped into the impression at mark time. */
-  umaban: number;
+  /** Stable uma number — stamped into the impression at mark time. null before
+   *  the draw. */
+  umaban: number | null;
+  /** Row identity passed to onOpenChange. Defaults to the umaban; rows without
+   *  one (nominees) must supply it. */
+  rowKey?: string;
   /** Runner's current odds. null when odds==0 (no market yet). */
   odds: number | null;
   /** Snapshot heartbeat, stamped into the impression at mark time. */
@@ -82,8 +86,8 @@ export interface RunnerMarkProps {
   onSetImpressions: (next: ImpressionMap) => void;
   /** Is this row's chip strip currently expanded? (Parent owns single-open.) */
   isOpen: boolean;
-  /** Lift open-state to the parent. Pass null to collapse, this uma to open. */
-  onOpenChange: (uma: string | null) => void;
+  /** Lift open-state to the parent. Pass null to collapse, this row to open. */
+  onOpenChange: (rowKey: string | null) => void;
 }
 
 export function RunnerMark(props: RunnerMarkProps) {
@@ -92,6 +96,7 @@ export function RunnerMark(props: RunnerMarkProps) {
     raceId,
     horseName,
     umaban,
+    rowKey = String(umaban),
     odds,
     oddsSnapshotAt,
     impressions,
@@ -140,7 +145,7 @@ export function RunnerMark(props: RunnerMarkProps) {
           // wrapper is a sibling, not a parent, but the click could still
           // propagate to a row-level listener if a future caller adds one.
           e.stopPropagation();
-          onOpenChange(isOpen ? null : String(umaban));
+          onOpenChange(isOpen ? null : rowKey);
         }}
       >
         <span aria-hidden="true">{active ? MARK_GLYPH[active] : "—"}</span>
