@@ -28,15 +28,17 @@
 // Fixed-bottom + safe-area-inset aware (see .bottom-tabbar in styles.css);
 // `.app` carries matching bottom padding so content isn't hidden behind it.
 // ============================================================================
+import type { ReactNode } from "react";
 import { useI18n } from "../i18n";
+import { BookIcon, FriendsIcon, RacesIcon, TicketIcon } from "./icons";
 
 export type TabView = "browse" | "mine" | "friends" | "reference";
 
-const TABS: { id: TabView; labelKey: string }[] = [
-  { id: "browse", labelKey: "tabs.races" },
-  { id: "mine", labelKey: "tabs.tickets" },
-  { id: "friends", labelKey: "tabs.friends" },
-  { id: "reference", labelKey: "tabs.reference" },
+const TABS: { id: TabView; labelKey: string; icon: ReactNode }[] = [
+  { id: "browse", labelKey: "tabs.races", icon: <RacesIcon /> },
+  { id: "mine", labelKey: "tabs.tickets", icon: <TicketIcon /> },
+  { id: "friends", labelKey: "tabs.friends", icon: <FriendsIcon /> },
+  { id: "reference", labelKey: "tabs.reference", icon: <BookIcon /> },
 ];
 
 export function BottomTabBar({
@@ -63,7 +65,8 @@ export function BottomTabBar({
             aria-current={active ? "page" : undefined}
             onClick={() => onNavigate(tab.id)}
           >
-            {t(tab.labelKey)}
+            {tab.icon}
+            <span>{t(tab.labelKey)}</span>
             {tab.id === "friends" && friendsBadge > 0 && (
               <span className="tab-badge">{friendsBadge}</span>
             )}

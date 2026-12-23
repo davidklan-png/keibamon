@@ -5,11 +5,14 @@
 // and show no 馬番. Form lookup and marks work (both are keyed by horse name, and
 // marks carry over once the numbered card lands); ticket building does not.
 // ============================================================================
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useI18n } from "../i18n";
 import type { LiveNominee } from "../api";
 import { getImpression, type ImpressionMap } from "../lib/impressions";
 import { fmt } from "../lib/format";
+import { winProbs } from "../lib/fairvalue";
+import { MarketShape } from "../components/MarketShape";
+import { OddsAndChance, RunnerTableHead } from "../components/RunnerRow";
 import { FormPanel } from "./FormPanel";
 import { RunnerMark } from "./RunnerMark";
 
@@ -27,6 +30,11 @@ export function NomineeList(props: NomineeListProps) {
   const [openName, setOpenName] = useState<string | null>(null);
   const [openMark, setOpenMark] = useState<string | null>(null);
   const open = nominees.find((n) => n.name === openName) ?? null;
+  const p = useMemo(
+    () => winProbs(nominees.map((n) => ({ uma: n.name, odds: n.win_odds_est ?? 0 }))).p,
+    [nominees],
+  );
+  const maxChance = Math.max(0, ...Object.values(p));
 
   return (
     <>
@@ -46,6 +54,11 @@ export function NomineeList(props: NomineeListProps) {
           onClose={() => setOpenName(null)}
         />
       )}
+      <MarketShape
+        forecast
+        chances={nominees.map((n) => ({ key: n.name, label: n.name, p: p[n.name] ?? 0 }))}
+      />
+      <RunnerTableHead forecast numbered={false} />
       <div className="runners">
         {nominees.map((n) => {
           const mark = getImpression(impressions, raceId, n.name)?.mark ?? null;
@@ -61,19 +74,14 @@ export function NomineeList(props: NomineeListProps) {
                 onClick={() => setOpenName(isOpen ? null : n.name)}
                 aria-pressed={isOpen}
               >
-                <span>
+                <span className="runner-id">
                   <span className="nm">{n.name}</span>
-                  <span className="nominee-jockey">
+                  <span className="runner-jockey">
                     {n.jockey_name || t("race.jockeyUndecided")}
-                    {n.carried_weight_kg ? ` · ${fmt(n.carried_weight_kg, 1)}kg` : ""}
+                    {n.carried_weight_kg ? <span>{fmt(n.carried_weight_kg, 1)}kg</span> : null}
                   </span>
-                  {n.win_odds_est ? (
-                    <span className="odds-line">
-                      <span className="odds-value">{fmt(n.win_odds_est, 1)}</span>
-                      <span className="pc">{t("race.estOdds")}</span>
-                    </span>
-                  ) : null}
                 </span>
+                <OddsAndChance odds={n.win_odds_est} chance={p[n.name]} maxChance={maxChance} />
               </button>
               <RunnerMark
                 raceId={raceId}

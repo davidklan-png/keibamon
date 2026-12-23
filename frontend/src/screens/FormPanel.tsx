@@ -92,7 +92,7 @@ export function FormPanelView(props: FormPanelViewProps) {
       <header className="form-head">
         <div>
           <h2>
-            {t("form.title")} · {horseName}
+            {horseName}
           </h2>
           <small>{t("form.subtitle")}</small>
         </div>
@@ -174,7 +174,7 @@ export function FormPanel(props: FormPanelProps) {
       <header className="form-head">
         <div>
           <h2>
-            {t("form.title")} · {horse.name}
+            {horse.name}
           </h2>
           <small>{t("form.subtitle")}</small>
         </div>

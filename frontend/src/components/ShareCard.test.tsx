@@ -114,7 +114,7 @@ describe("ShareCard — Item 4 own-share badge + read-only congrats", () => {
     const html = renderHtml(feedItem({ is_own: true, is_win: true, congrats_count: 3 }));
     // Read-only span carries the count...
     expect(html).toMatch(/sc-congrats-readonly/);
-    expect(html).toContain("👏</span> 3");
+    expect(html).toContain("</svg> 3");
     // ...and there is NO congratulate button or visible CTA label on own items
     // (the read-only span's aria-label is the only "Congratulate" text, for AT).
     expect(html).not.toMatch(/<button[^>]*sc-congrats/);

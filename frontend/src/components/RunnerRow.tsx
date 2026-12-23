@@ -2,10 +2,8 @@
 // RunnerRow — the shared runner-row presentation used by BOTH RaceScreen and
 // the manual-builder matrix (Phase 3b). One component, two layouts:
 //
-//   layout="race"   — reproduces RaceScreen's .runner inner DOM BYTE-FOR-BYTE
-//                     (uma + grouped name/odds). Extracting it must not change
-//                     the rendered DOM — legacy-race pins it, and an unchanged
-//                     baseline is the success condition.
+//   layout="race"   — one line of the race card (ADR-0021): number on its
+//                     bracket colour, name over jockey, odds, implied chance.
 //   layout="matrix" — the builder's 2-line cell: name on top (CSS ellipsis, full
 //                     cell width so realistic names fit), umaban + odds + a
 //                     read-only mark glyph on the meta line.
@@ -31,8 +29,12 @@ export interface RunnerRowProps {
   umaban: string;
   name: string | null;
   odds: number;
-  /** RaceScreen's "estimated odds" pending flag (the .pc indicator). race only. */
-  oddsPending?: boolean;
+  /** Jockey, shown under the name. race only. */
+  jockey?: string | null;
+  /** Win chance the odds imply (0..1), and the field's highest, which sets the
+   *  bar scale. race only. */
+  chance?: number | null;
+  maxChance?: number;
   /** Read-only mark glyph (matrix only). race omits it — RaceScreen renders the
    *  full RunnerMark chip strip beside the row. null/absent → "—" placeholder. */
   mark?: IntuitionState | null;
@@ -42,24 +44,58 @@ export interface RunnerRowProps {
   bracketStripe?: ReactNode;
 }
 
-export function RunnerRow(props: RunnerRowProps) {
-  const { umaban, name, odds, oddsPending, mark, layout, bracketStripe } = props;
+/** The two figure columns of a race-card line, shared with the pre-draw list. */
+export function OddsAndChance({
+  odds,
+  chance,
+  maxChance,
+}: {
+  odds: number | null | undefined;
+  chance?: number | null;
+  maxChance?: number;
+}) {
+  return (
+    <>
+      <span className="odds-value">{odds && odds > 0 ? fmt(odds, 1) : "–"}</span>
+      <span className="runner-chance">
+        {chance ? (
+          <>
+            {chance < 0.01 ? "<1%" : `${Math.round(chance * 100)}%`}
+            <i style={{ width: `${(chance / (maxChance || chance)) * 100}%` }} />
+          </>
+        ) : null}
+      </span>
+    </>
+  );
+}
+
+/** Column headings for the race card. `forecast` renames odds to say so. */
+export function RunnerTableHead({ forecast, numbered }: { forecast: boolean; numbered: boolean }) {
   const { t } = useI18n();
+  return (
+    <div className={`runner-head${numbered ? "" : " no-number"}`} aria-hidden="true">
+      {numbered && <span>{t("race.colNumber")}</span>}
+      <span>{t("race.colHorse")}</span>
+      <span>{t(forecast ? "race.colForecast" : "race.colOdds")}</span>
+      <span>{t("race.colChance")}</span>
+      <span>{t("race.colMark")}</span>
+    </div>
+  );
+}
+
+export function RunnerRow(props: RunnerRowProps) {
+  const { umaban, name, odds, jockey, chance, maxChance, mark, layout, bracketStripe } = props;
 
   if (layout === "race") {
-    // Byte-faithful to RaceScreen's .runner inner. `bracketStripe` is undefined
-    // for RaceScreen → renders nothing, so the DOM is identical to today.
     return (
       <>
         {bracketStripe}
         <span className="uma">{umaban}</span>
-        <span>
+        <span className="runner-id">
           <span className="nm">{name || `#${umaban}`}</span>
-          <span className="odds-line">
-            <span className="odds-value">{fmt(odds, 1)}</span>
-            {oddsPending && <span className="pc">{t("race.estOdds")}</span>}
-          </span>
+          {jockey && <span className="runner-jockey">{jockey}</span>}
         </span>
+        <OddsAndChance odds={odds} chance={chance} maxChance={maxChance} />
       </>
     );
   }

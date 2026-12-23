@@ -94,7 +94,6 @@ function renderHtml() {
   return renderToStaticMarkup(
     <RaceScreen
       runners={[]}
-      raceLabel=""
       snap={SNAP}
       snapError=""
       selectedRaceDate="20260628"
@@ -151,9 +150,9 @@ describe("RaceScreen — registered-races-visible", () => {
     expect(html).toContain("2 runners");
   });
 
-  it("renders the 'odds open' label and runner count for a live race", () => {
+  it("renders the 'Odds open' label and runner count for a live race", () => {
     const html = renderHtml();
-    expect(html).toContain("odds open");
+    expect(html).toContain("Odds open");
     expect(html).toContain("Hakodate Kinen");
     // Runner count surfaces for a race with runners.
     expect(html).toContain("3 runners");
@@ -161,7 +160,7 @@ describe("RaceScreen — registered-races-visible", () => {
 
   it("renders the 'result' label for a settled race", () => {
     const html = renderHtml();
-    expect(html).toContain("result");
+    expect(html).toContain("Result");
   });
 
   it("does not collapse to 'No live card available' when only registered races exist", () => {
@@ -261,7 +260,6 @@ function renderRunnersHtml(impressions: ImpressionMap = {}) {
   return renderToStaticMarkup(
     <RaceScreen
       runners={RUNNERS}
-      raceLabel=""
       snap={null}
       snapError=""
       selectedRaceDate=""
@@ -345,7 +343,6 @@ describe("RaceScreen — nominated horses before the draw", () => {
       <RaceScreen
         runners={[]}
         nominees={nominees}
-        raceLabel="Arima Kinen"
         snap={{ meta: {}, races: [arima] }}
         snapError=""
         selectedRaceDate="20261227"

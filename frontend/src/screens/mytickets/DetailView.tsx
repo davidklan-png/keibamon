@@ -2,6 +2,7 @@
 // Extracted from MyTickets' inner renderDetail (2026-07-08 split — behavior
 // preserving; all state/actions come through MtCtx, including detailCardRef
 // which the share exporter rasters).
+import { RosetteIcon } from "../../components/icons";
 import React, { useEffect, useState } from "react";
 import { MT_MOOD_COLOR, avatarColor } from "../../lib/mytickets-view";
 import { yen } from "../../lib/format";
@@ -76,10 +77,10 @@ export function DetailView({ ctx }: { ctx: MtCtx }) {
   const open = tk.state === "open";
   const ribbon =
     open
-      ? "linear-gradient(135deg,#0E7A47,#16AC66)"
+      ? "var(--turf-deep)"
       : tk.state === "won"
-        ? "linear-gradient(135deg,#D98A12,#F2A93B)"
-        : "linear-gradient(135deg,#5E6E63,#8A9A8E)";
+        ? "var(--gold)"
+        : "var(--miss)";
   const payLabel = tk.state === "won" ? t("mine.returned") : t("mine.ifHits");
   const payValue = tk.state === "won" ? tk.returned ?? 0 : tk.payoutBase;
   const payColor =
@@ -116,14 +117,14 @@ export function DetailView({ ctx }: { ctx: MtCtx }) {
           {justSettled && (
             <div className="mt-confetti">
               {[
-                ["8%", "#15A862", 8, 13, "2px", "1.5s", "0s"],
-                ["20%", "#F2A93B", 7, 10, "2px", "1.7s", ".1s"],
-                ["33%", "#2D8CF0", 9, 9, "50%", "1.4s", ".05s"],
-                ["46%", "#FF6A6A", 7, 12, "2px", "1.65s", ".18s"],
-                ["58%", "#F2A93B", 8, 8, "50%", "1.5s", ".08s"],
-                ["70%", "#15A862", 7, 11, "2px", "1.75s", ".14s"],
-                ["82%", "#FF6A6A", 9, 9, "50%", "1.45s", ".03s"],
-                ["92%", "#2D8CF0", 7, 12, "2px", "1.6s", ".2s"],
+                ["8%", "#0e6b43", 8, 13, "2px", "1.5s", "0s"],
+                ["20%", "#c79a3e", 7, 10, "2px", "1.7s", ".1s"],
+                ["33%", "#2b5f94", 9, 9, "50%", "1.4s", ".05s"],
+                ["46%", "#b4472f", 7, 12, "2px", "1.65s", ".18s"],
+                ["58%", "#c79a3e", 8, 8, "50%", "1.5s", ".08s"],
+                ["70%", "#0e6b43", 7, 11, "2px", "1.75s", ".14s"],
+                ["82%", "#b4472f", 9, 9, "50%", "1.45s", ".03s"],
+                ["92%", "#2b5f94", 7, 12, "2px", "1.6s", ".2s"],
               ].map((c, i) => (
                 <span
                   key={i}
@@ -262,7 +263,7 @@ export function DetailView({ ctx }: { ctx: MtCtx }) {
                   className="mt-stamp"
                   style={{
                     background:
-                      tk.state === "won" ? "var(--gold-amber)" : "#8A9A8E",
+                      tk.state === "won" ? "var(--gold-amber)" : "var(--miss)",
                     animation: justSettled ? "kbmStamp .6s ease-out" : "none",
                   }}
                 >
@@ -284,7 +285,7 @@ export function DetailView({ ctx }: { ctx: MtCtx }) {
                     className="mt-result-value"
                     style={{
                       color:
-                        tk.state === "won" ? "var(--gold-amber)" : "#8A9A8E",
+                        tk.state === "won" ? "var(--gold-amber)" : "var(--miss)",
                     }}
                   >
                     {yen(payValue)}
@@ -384,7 +385,7 @@ export function DetailView({ ctx }: { ctx: MtCtx }) {
           <div className="mt-owner-engagement">
             {ownerShare?.is_win && (
               <div className="mt-owner-congrats" aria-label={t("friends.congratulate")}>
-                <span aria-hidden="true">👏</span> {ownerShare.congrats_count}
+                <RosetteIcon size={18} /> {ownerShare.congrats_count}
               </div>
             )}
             <CommentThread shareId={detailShare.id} getToken={getToken} viewerIsOwner />

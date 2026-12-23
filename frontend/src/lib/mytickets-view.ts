@@ -40,7 +40,7 @@ export function mtStateColor(s: CommittedState): string {
 }
 
 /** Phase 3 — deterministic avatar color from a string (handle/display name). */
-export const AVATAR_COLORS = ["#FF6A6A", "#2D8CF0", "#E59A14", "#15A862", "#9B59B6", "#1ABC9C"];
+export const AVATAR_COLORS = ["#8c4a3a", "#2b5f94", "#7c6014", "#0e6b43", "#6a4c86", "#23706e"];
 export function avatarColor(seed: string): string {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) | 0;

@@ -124,6 +124,11 @@ const STYLE_TOKENS: Record<string, LocalizedPair> = {
   closer: STYLE.closer,
   追込: STYLE.closer,
   追い込み: STYLE.closer,
+  // Tokens the form mart emits (keibamon_core.marts.form.style_signal).
+  deep_closer: STYLE.closer,
+  speed: { en: "speed", ja: "前々" },
+  pace_following: { en: "midpack", ja: "中団" },
+  unknown: { en: "unclear", ja: "不明" },
 };
 export function surfaceToken(v: string | null | undefined, loc: ReportLocale): string {
   if (!v) return "";
