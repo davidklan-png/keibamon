@@ -78,7 +78,7 @@ def test_realtime_feeds_odds_timeseries_with_correct_odds(tmp_path):
     assert res["jravan_odds_timeseries"] > 0
     ds = (lake.silver_dataset("jravan_odds_timeseries") / "**" / "*.parquet").as_posix()
     # Croix du Nord (#05) win odds 2.4, sourced from the realtime capture, PIT-stamped
-    row = duckdb.sql(
+    row = duckdb.execute(
         f"SELECT race_id, win_odds, source_name, available_at "
         f"FROM read_parquet('{ds}', hive_partitioning=true) "
         f"WHERE source_name='jravan_rt' AND pool='win' AND sel='05'"
@@ -116,10 +116,10 @@ def test_mixed_source_write_no_timestamp_collision(tmp_path):
     res = build_jravan_odds_timeseries(lake)  # must not raise ArrowTypeError
     assert res["jravan_odds_timeseries"] > 0
     ds = (lake.silver_dataset("jravan_odds_timeseries") / "**" / "*.parquet").as_posix()
-    srcs = {r[0] for r in duckdb.sql(
+    srcs = {r[0] for r in duckdb.execute(
         f"SELECT DISTINCT source_name FROM read_parquet('{ds}', hive_partitioning=true)").fetchall()}
     assert {"jravan_rt", "netkeiba"} <= srcs
-    types = duckdb.sql(
+    types = duckdb.execute(
         f"SELECT DISTINCT typeof(ingested_at) FROM read_parquet('{ds}', hive_partitioning=true)").fetchall()
     assert len(types) == 1 and "TIMESTAMP" in types[0][0].upper()  # one uniform type
 
