@@ -9,6 +9,7 @@
 // poll; the explicit mark-all button shares the same path. In-app only
 // (push-ready schema, no push in v1). ~90-day retention is server-side (the
 // sweep cron prunes).
+import { BellIcon } from "./icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import {
@@ -109,7 +110,7 @@ export function NotificationBell({ getToken, onDeepLink }: NotificationBellProps
         onClick={() => void toggle()}
         aria-label={t("notifications.title")}
       >
-        <span aria-hidden="true">🔔</span>
+        <BellIcon size={20} />
         {count > 0 && <span className="notif-badge">{count > 9 ? "9+" : count}</span>}
       </button>
       {open && (

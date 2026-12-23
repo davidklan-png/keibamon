@@ -22,7 +22,7 @@
 // edge claim, or betting advice. The drift chip is factual (marked-at vs now);
 // it never recommends a wager. Copy stays guardrail-clean.
 // ============================================================================
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
 import { fmt } from "../lib/format";
 import { surfaceToken, styleTokenOf } from "../lib/weeklyReport.locale";
@@ -37,6 +37,7 @@ import type { IntuitionKind, IntuitionState } from "../lib/types";
 import type { ImpressionMap } from "../lib/impressions";
 import { getImpression, setImpression } from "../lib/impressions";
 import { toOutcome, type FormOutcome } from "./FormPanel";
+import { FinishChart, RateBars } from "../components/FormCharts";
 
 const INTUITION_KINDS: IntuitionKind[] = [
   "like",
@@ -145,6 +146,10 @@ export function HorseContent(props: HorseContentProps) {
         {horse.recent_finishes && horse.recent_finishes.length > 0 && (
           <>
             <h4>{t("form.recentTitle")}</h4>
+            <FinishChart
+              finishes={horse.recent_finishes}
+              formatDate={(s) => fmtDate(s, lang)}
+            />
             <ul className="form-recent">
               {horse.recent_finishes.slice(0, 6).map((f, i) => (
                 <li key={i} className="form-recent-row">
@@ -152,13 +157,15 @@ export function HorseContent(props: HorseContentProps) {
                     {fmtDate(f.race_date || f.available_at, lang)}
                   </span>
                   <span className="fr-course">{f.racecourse ?? "-"}</span>
-                  <span className="fr-pos">#{f.finish_position ?? "-"}</span>
-                  <span className="fr-odds">{fmt(f.win_odds ?? undefined, 1)}x</span>
+                  <span className="fr-pos">
+                    {f.finish_position ?? "–"}
+                    {f.field_size ? <small>/{f.field_size}</small> : null}
+                  </span>
+                  <span className="fr-odds">{f.win_odds ? fmt(f.win_odds, 1) : "–"}</span>
                   <span className="fr-surf">{surfaceToken(f.surface, lang)}</span>
                   <span className="fr-dist">
                     {f.distance_m ? `${f.distance_m}m` : ""}
                   </span>
-                  <span className="fr-style">{styleTokenOf(f.style_signal, lang)}</span>
                 </li>
               ))}
             </ul>
@@ -168,10 +175,10 @@ export function HorseContent(props: HorseContentProps) {
         <h4 className="form-section-head">
           {t("form.splitsTitle")}
           <span className="hint form-section-sub">
-            · {t("form.splitsSubtitle")}
+            {t("form.splitsSubtitle")}
           </span>
         </h4>
-        <div className="form-chips">{renderSplitChips(horse)}</div>
+        <RateBars rows={splitRows(horse)} />
 
         {horse.style_profile && Object.keys(horse.style_profile).length > 0 && (
           <>
@@ -181,7 +188,7 @@ export function HorseContent(props: HorseContentProps) {
                 .sort((a, b) => b[1] - a[1])
                 .map(([k, n]) => (
                   <span key={k} className="combo-chip">
-                    {styleTokenOf(k, lang)} · {n}
+                    {styleTokenOf(k, lang)} {n}
                   </span>
                 ))}
             </div>
@@ -195,27 +202,21 @@ export function HorseContent(props: HorseContentProps) {
     );
   }
 
-  function renderSplitChips(horse: HorseFormCard): ReactNode {
-    const chips: ReactNode[] = [];
-    const surface = horse.by_surface || {};
-    for (const [k, s] of Object.entries(surface)) {
-      chips.push(
-        <SplitChip key={`s-${k}`} label={`${t("form.surface")} ${surfaceToken(k, lang)}`} split={s} />,
-      );
+  function splitRows(horse: HorseFormCard): { key: string; label: string; split: FormSplit }[] {
+    const rows: { key: string; label: string; split: FormSplit }[] = [];
+    for (const [k, s] of Object.entries(horse.by_surface || {})) {
+      rows.push({ key: `s-${k}`, label: surfaceToken(k, lang), split: s });
     }
-    const dist = horse.by_distance_band || {};
-    for (const [k, s] of Object.entries(dist)) {
-      chips.push(
-        <SplitChip key={`d-${k}`} label={`${t("form.distance")} ${k}`} split={s} />,
-      );
+    for (const [k, s] of Object.entries(horse.by_distance_band || {})) {
+      rows.push({ key: `d-${k}`, label: t(`form.band.${k}`), split: s });
     }
     if (horse.by_wet) {
-      chips.push(
-        <SplitChip key="wet" label={`${t("form.wet")}`} split={horse.by_wet.wet} />,
-        <SplitChip key="dry" label={`${t("form.dry")}`} split={horse.by_wet.dry} />,
+      rows.push(
+        { key: "dry", label: t("form.dry"), split: horse.by_wet.dry },
+        { key: "wet", label: t("form.wet"), split: horse.by_wet.wet },
       );
     }
-    return chips;
+    return rows;
   }
 
   function marketNote(horse: HorseFormCard): string {
@@ -260,7 +261,7 @@ export function HorseContent(props: HorseContentProps) {
       <div className="form-block">
         <h3>
           {t("form.jockeyTitle")}
-          {jockeyName ? ` · ${jockeyName}` : ""}
+          {jockeyName ? ` ${jockeyName}` : ""}
         </h3>
         <p className="form-line">
           {tFmt("form.starts", { n: c.starts })} ·{" "}
@@ -277,13 +278,13 @@ export function HorseContent(props: HorseContentProps) {
             <h4 className="form-section-head">
               {t("form.jockeyCombos")}
               <span className="hint form-section-sub">
-                · {t("form.combosSubtitle")}
+                {t("form.combosSubtitle")}
               </span>
             </h4>
             <div className="form-chips">
               {jockey.combos.by_horse.slice(0, 5).map((h, i) => (
                 <span key={i} className="combo-chip">
-                  {h.horse_name ?? h.horse_name_key ?? "?"} ·{" "}
+                  {h.horse_name ?? h.horse_name_key ?? "?"}{" "}
                   {tFmt("form.recordChip", {
                     wins: h.wins,
                     starts: h.starts,
@@ -501,18 +502,8 @@ function fmtDate(s: string | null | undefined, lang: "ja" | "en"): string {
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return String(s);
   return new Intl.DateTimeFormat(lang === "ja" ? "ja-JP" : "en-US", {
-    month: "short",
+    // 12/22, not 12月22日: eight of these sit side by side under the chart.
+    month: lang === "ja" ? "numeric" : "short",
     day: "numeric",
   }).format(d);
-}
-
-function SplitChip({ label, split }: { label: string; split: FormSplit }) {
-  const { tFmt } = useI18n();
-  if (!split || !split.starts) return null;
-  return (
-    <span className="combo-chip">
-      {label}:{" "}
-      {tFmt("form.recordChip", { wins: split.wins, starts: split.starts })}
-    </span>
-  );
 }

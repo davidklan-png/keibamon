@@ -8,6 +8,7 @@ import type { CommittedTicket } from "../../lib/types";
 import { MT_MOOD_COLOR, mtStateColor } from "../../lib/mytickets-view";
 import { yen } from "../../lib/format";
 import { TicketLines } from "../../components/TicketLines";
+import { CloseIcon, EditIcon } from "../../components/icons";
 import type { MtCtx } from "./ctx";
 
 export function TicketCard({ tk, ctx }: { tk: CommittedTicket; ctx: MtCtx }) {
@@ -91,7 +92,7 @@ export function TicketCard({ tk, ctx }: { tk: CommittedTicket; ctx: MtCtx }) {
                   setView("manual");
                 }}
               >
-                ✎
+                <EditIcon size={16} />
               </button>
             )}
             {ownerYou && (
@@ -104,7 +105,7 @@ export function TicketCard({ tk, ctx }: { tk: CommittedTicket; ctx: MtCtx }) {
                   requestDelete(tk);
                 }}
               >
-                ✕
+                <CloseIcon size={16} />
               </button>
             )}
           </div>

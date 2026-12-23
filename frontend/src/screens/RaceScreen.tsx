@@ -10,43 +10,24 @@ import type { Ticket } from "../lib/types";
 import type { ImpressionMap } from "../lib/impressions";
 import { impressionsByRace } from "../lib/impressions";
 import { normalizeName } from "../lib/normalizeName";
+import { surfaceToken } from "../lib/weeklyReport.locale";
 import type { LiveSnapshot, LiveRace, LiveNominee } from "../api";
 import { raceHasLiveOdds } from "../lib/mytickets-view";
 import { FormPanel } from "./FormPanel";
 import { TicketStudio } from "./TicketStudio";
+import { gradeClass } from "../lib/grade";
 import { RunnerMark } from "./RunnerMark";
 import { NomineeList } from "./NomineeList";
-import { RunnerRow } from "../components/RunnerRow";
+import { RunnerRow, RunnerTableHead } from "../components/RunnerRow";
+import { MarketShape } from "../components/MarketShape";
 import { BracketStripe } from "../components/BracketStripe";
 
-// ---------------------------------------------------------------------------
-// Grade ladder — one source for both the badge render and the popularScore
-// sort key. Normalizes defensively: full-width → half-width (NFKC), uppercase,
-// trim, then accept "G1"/"GI" (and the JRA roman Ⅰ/Ⅱ/Ⅲ that NFKC folds to
-// I/II/III). Returns null for ungraded ("OP", "Listed", "") and for the dirt
-// Jpn grades (JpnI/JpnII/JpnIII) — those are a different system and must not
-// wear a turf-G badge.
-//
-// Casing: returns the CANONICAL "G1"/"G2"/"G3" form so it slots directly into
-// the shared `.grade-chip grade-G1/G2/G3` CSS (same convention the roundup
-// ReferenceScreen uses — single grade-chip system app-wide).
-// ---------------------------------------------------------------------------
-export function gradeClass(
-  gradeLabel: string | null | undefined,
-): "G1" | "G2" | "G3" | null {
-  if (!gradeLabel) return null;
-  const g = gradeLabel.normalize("NFKC").toUpperCase().trim();
-  if (g === "G1" || g === "GI") return "G1";
-  if (g === "G2" || g === "GII") return "G2";
-  if (g === "G3" || g === "GIII") return "G3";
-  return null;
-}
+export { gradeClass };
 
 export interface RaceScreenProps {
   runners: Runner[];
   /** The selected race's nominated horses, before numbers are drawn. */
   nominees?: LiveNominee[];
-  raceLabel: string;
   snap: LiveSnapshot | null;
   snapError: string;
   selectedRaceDate: string;
@@ -82,7 +63,6 @@ export function RaceScreen(props: RaceScreenProps) {
   const {
     runners,
     nominees = [],
-    raceLabel,
     snap,
     snapError,
     selectedRaceDate,
@@ -148,6 +128,7 @@ export function RaceScreen(props: RaceScreenProps) {
   const { p } = useMemo(() => winProbs(runners), [runners]);
   const allUmas = useMemo(() => runners.map((r) => r.uma), [runners]);
   const hasMarket = runners.some((r) => r.odds > 0);
+  const maxChance = Math.max(0, ...Object.values(p));
 
   // Race-first UX: list EVERY race in the snapshot, including registered races
   // that haven't finalized entries. A 0-runner registered race is OPENABLE
@@ -229,18 +210,21 @@ export function RaceScreen(props: RaceScreenProps) {
   function RaceMeta({ race }: { race: LiveRace }) {
     const runnerCount = race.runners?.length || 0;
     const nomineeCount = race.nominees?.length || 0;
-    const surfDist =
-      race.surface || race.distance_m
-        ? `${race.surface ?? "-"}${race.distance_m ? ` ${race.distance_m}m` : ""}`
-        : null;
+    const surface = surfaceToken(race.surface, lang);
+    const surfDist = race.distance_m
+      ? `${surface}${lang === "ja" ? "" : " "}${race.distance_m}m`.trim()
+      : surface;
     return (
       <span className="race-meta">
-        {race.venue || "-"} · R{race.race_no}
-        {surfDist ? ` · ${surfDist}` : ""} ·{" "}
+        <span>
+          {race.venue || "-"} R{race.race_no}
+        </span>
+        {surfDist && <span>{surfDist}</span>}
+        {race.post_time && <span>{race.post_time}</span>}
         {runnerCount > 0 ? (
-          tFmt("race.runnersCount", { count: runnerCount })
+          <span>{tFmt("race.runnersCount", { count: runnerCount })}</span>
         ) : nomineeCount > 0 ? (
-          tFmt("race.nomineesCount", { count: nomineeCount })
+          <span>{tFmt("race.nomineesCount", { count: nomineeCount })}</span>
         ) : (
           <span className="entries-pending-chip">{t("race.entriesPending")}</span>
         )}
@@ -259,12 +243,10 @@ export function RaceScreen(props: RaceScreenProps) {
       <section className="section">
         <div className="section-title">
           <h2>{t("race.title")}</h2>
-          <small>{t("race.hint")}</small>
         </div>
         {cardRaces.length > 0 ? (
           <div className="race-selector">
             <div className="selector-block">
-              <div className="selector-label">{t("race.date")}</div>
               <div className="date-chips" role="listbox" aria-label={t("race.date")}>
                 {dateOptions.map((date) => {
                   const firstForDate = [...cardRaces]
@@ -303,13 +285,10 @@ export function RaceScreen(props: RaceScreenProps) {
                       onClick={() => onApplyRace(r, fallbackDate)}
                     >
                       <span className="race-card-top">
-                        <span className="race-card-id">
-                          <GradeBadge race={r} />
-                          R{r.race_no}
-                        </span>
-                        <span>{statusLabel(r)}</span>
+                        <GradeBadge race={r} />
+                        <strong>{raceTitle(r)}</strong>
+                        <span className="race-card-status">{statusLabel(r)}</span>
                       </span>
-                      <strong>{raceTitle(r)}</strong>
                       <RaceMeta race={r} />
                     </button>
                   );
@@ -352,12 +331,6 @@ export function RaceScreen(props: RaceScreenProps) {
         ) : (
           <p className="empty live-empty">{t("race.noLive")}</p>
         )}
-        <div className="race-actions">
-          <div className="selected-race">
-            <span>{t("race.selected")}</span>
-            <strong>{raceLabel}</strong>
-          </div>
-        </div>
         {snapError && (
           <p className="hint" style={{ color: "var(--warn)" }}>
             {t("race.liveUnavailable")}
@@ -375,8 +348,7 @@ export function RaceScreen(props: RaceScreenProps) {
         <div className="section-title">
           <h2>{t(preDraw ? "race.nominees" : "race.runners")}</h2>
           <small>
-            {t(preDraw ? "race.forecastOdds" : "race.oddsLabel")}
-            {(preDraw || runners.length > 0) && ` · ${t("form.tapHint")}`}
+            {(preDraw || runners.length > 0) && t("form.tapHint")}
           </small>
         </div>
         {preDraw ? (
@@ -425,6 +397,15 @@ export function RaceScreen(props: RaceScreenProps) {
                 }}
               />
             )}
+            <MarketShape
+              forecast={pending}
+              chances={runners.map((r) => ({
+                key: r.uma,
+                label: `${r.uma} ${r.name ?? ""}`,
+                p: p[r.uma] ?? 0,
+              }))}
+            />
+            <RunnerTableHead forecast={pending} numbered />
             <div className="runners">
               {runners.map((r) => {
                 const isOpen = openUma === r.uma;
@@ -450,7 +431,9 @@ export function RaceScreen(props: RaceScreenProps) {
                         umaban={r.uma}
                         name={r.name ?? null}
                         odds={r.odds}
-                        oddsPending={pending}
+                        jockey={r.jockey_name}
+                        chance={p[r.uma]}
+                        maxChance={maxChance}
                         bracketStripe={<BracketStripe gate={r.gate} />}
                       />
                     </button>
@@ -473,31 +456,23 @@ export function RaceScreen(props: RaceScreenProps) {
         )}
       </section>
 
-      <button
-        className="btn primary"
-        style={{ width: "100%" }}
-        disabled={runners.length < 2}
-        onClick={onStandard}
-      >
-        {t("race.standardCta")}
-      </button>
-      <p className="hint" style={{ textAlign: "center", marginTop: 8 }}>
-        {t(preDraw ? "race.preDrawHint" : "race.standardHint")}
-      </p>
       {/* ADR-0011 Phase 3a: "Box these N horses" — appears only when the user
           has marked ≥2 include horses (anchor/like/priceHorse) AND a market
           exists. Opens the SetFamilyView modal (Option A); tapping a box row
           opens the FillGuide (Option B) as a second layer. */}
-      {markedSet.length >= 2 && hasMarket && (
-        <button
-          className="btn gold"
-          data-testid="studio-cta"
-          style={{ width: "100%", marginTop: 8 }}
-          onClick={() => setBoxOpen(true)}
-        >
-          {tFmt("setFamily.boxThese", { n: markedSet.length })}
+      {/* The build actions stay in reach while an 18-runner card scrolls; with
+          no field to build from they sit in the page instead (ADR-0021). */}
+      <div className={`race-cta${runners.length >= 2 ? " is-sticky" : ""}`}>
+        <button className="btn primary" disabled={runners.length < 2} onClick={onStandard}>
+          {t("race.standardCta")}
         </button>
-      )}
+        {markedSet.length >= 2 && hasMarket && (
+          <button className="btn" data-testid="studio-cta" onClick={() => setBoxOpen(true)}>
+            {tFmt("setFamily.boxThese", { n: markedSet.length })}
+          </button>
+        )}
+      </div>
+      {preDraw && <p className="hint race-cta-hint">{t("race.preDrawHint")}</p>}
 
       {/* TicketStudio modal — shared surface (SetFamilyView + FormationView +
           WheelView + FillGuide). A second layer (FillGuide) mounts inside the

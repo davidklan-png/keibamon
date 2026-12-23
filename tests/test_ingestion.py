@@ -63,7 +63,7 @@ def test_marts_are_duckdb_readable(lake: LakePaths) -> None:
     duckdb = pytest.importorskip("duckdb")
     import_csv_source(FIXTURE_CSV, lake)
 
-    count = duckdb.sql(
+    count = duckdb.execute(
         f"select count(*) from read_parquet('{lake.mart('races')}')"
     ).fetchone()[0]
     assert count == 2

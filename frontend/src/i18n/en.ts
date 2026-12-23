@@ -30,7 +30,6 @@ export const en = {
   },
   race: {
     title: "Pick a race",
-    hint: "Start with the race date, then pick a featured race or choose from the full card.",
     live: "Live card",
     date: "Race date",
     popular: "Popular races",
@@ -44,15 +43,15 @@ export const en = {
     noLive: "No live card available. Start with a sample card.",
     liveUnavailable: "Live card unavailable. Sample card loaded.",
     placeholderRace: "(sample race)",
-    standardCta: "Standard tickets · 3 picks",
+    standardCta: "Standard tickets",
     standardHint: "Style is optional refinement — adjust later.",
     refine: "Refine by style →",
     pendingTag: "odds pending",
     pendingBanner: "Registered — odds aren't open yet. Showing estimated odds; they'll update live when the pool opens.",
     estOdds: "est.",
-    statusOpen: "odds open",
-    statusRegistered: "registered",
-    statusResult: "result",
+    statusOpen: "Odds open",
+    statusRegistered: "Registered",
+    statusResult: "Result",
     // ADR-0017: surface labels for the persistent race-context bar. The
     // publisher ships raw "turf"/"dirt" on LiveRace.surface; the bar localizes
     // it so JA reads 芝2000m and EN reads "turf 2000m".
@@ -69,6 +68,16 @@ export const en = {
     forecastOdds: "Forecast odds",
     jockeyUndecided: "Jockey TBD",
     preDrawBanner: "Horse numbers aren't drawn yet, and not every nominated horse will run. Odds shown are netkeiba's forecast, not market prices. Marks you add now carry over.",
+    // ADR-0021: race-card columns and the market-shape bar.
+    colNumber: "No.",
+    colHorse: "Horse",
+    colOdds: "Odds",
+    colForecast: "Forecast",
+    colChance: "Chance",
+    colMark: "Mark",
+    shapeMarket: "Top three hold {pct}% of the market",
+    shapeForecast: "Top three hold {pct}% of the forecast",
+    shapeNote: "Each block is one horse, sized by the win chance its odds imply.",
     preDrawHint: "Tickets open once horse numbers are drawn.",
     // ADR-0016: inline runner-row mark control. aria-label for the unmarked
     // badge (visible to screen readers); the marked badge reuses
@@ -563,6 +572,17 @@ export const en = {
     record: "{wins}-{top3} (win {win}% · top3 {top3Pct}%)",
     noStarts: "No recorded starts yet.",
     recentTitle: "Recent finishes",
+    finishNote: "The dot is the finish; the pale line is the size of the field.",
+    finishAria: "{date}: {pos} of {field}",
+    rateWin: "Won",
+    ratePlaced: "2nd or 3rd",
+    rateAria: "won {win}%, top three {top3}%",
+    band: {
+      sprint: "Under 1400m",
+      mile: "1400–1799m",
+      intermediate: "1800–2199m",
+      staying: "2200m and up",
+    },
     splitsTitle: "Splits",
     // Inline subtitle after "Splits" — explains what the dash notation means.
     // Chip itself uses `recordChip` (e.g. "3W / 7") so this is the section

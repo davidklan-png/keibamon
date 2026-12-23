@@ -18,6 +18,7 @@ import { avatarColor } from "../lib/mytickets-view";
 import { MT_MOOD_COLOR } from "../lib/mytickets-view";
 import { congratulate as apiCongratulate, unCongratulate, type FeedItem } from "../auth/socialClient";
 import { TicketLines } from "./TicketLines";
+import { CommentIcon, RosetteIcon } from "./icons";
 
 export interface ShareCardProps {
   item: FeedItem;
@@ -118,7 +119,7 @@ export function ShareCard({ item, getToken, onOpen, onOpenOwn, viewerIsOwner }: 
             // Item 4 — read-only congrats count on own items (server forbids
             // self-congrats; the count is informational, not a control).
             <span className="sc-congrats-readonly" aria-label={t("friends.congratulate")}>
-              <span aria-hidden="true">👏</span> {count}
+              <RosetteIcon size={18} /> {count}
             </span>
           ) : (
             <button
@@ -126,7 +127,7 @@ export function ShareCard({ item, getToken, onOpen, onOpenOwn, viewerIsOwner }: 
               disabled={busy}
               onClick={() => void toggleCongrats()}
             >
-              <span aria-hidden="true">👏</span> {count}
+              <RosetteIcon size={18} /> {count}
               <span className="sc-congrats-label">
                 {mine ? t("friends.congratulated") : t("friends.congratulate")}
               </span>
@@ -134,7 +135,7 @@ export function ShareCard({ item, getToken, onOpen, onOpenOwn, viewerIsOwner }: 
           )
         )}
         <button className="sc-comments" onClick={open}>
-          <span aria-hidden="true">💬</span> {item.comment_count}
+          <CommentIcon size={18} /> {item.comment_count}
         </button>
       </div>
     </article>

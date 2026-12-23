@@ -15,7 +15,7 @@
 // right = EN/JP toggle + bell + one account slot, in one fixed order on every
 // screen.
 //
-// The per-view title/eyebrow is the "screen context" the left side shows; the
+// The per-view title is the "screen context" the left side shows; the
 // right cluster is identical everywhere (the whole point of the consolidation).
 // ============================================================================
 import { UserButton } from "@clerk/clerk-react";
@@ -35,41 +35,28 @@ export interface AppHeaderProps {
   onDeepLink: (n: NotificationView) => void;
 }
 
-/** Per-view left-side context: the eyebrow tag + the title. */
-function useContext(view: AppHeaderView): { eyebrow: string; titleKey: string } {
-  switch (view) {
-    case "mine":
-      return { eyebrow: "keibamon · マイ", titleKey: "tabs.tickets" };
-    case "friends":
-      return { eyebrow: "keibamon · 友だち", titleKey: "tabs.friends" };
-    case "reference":
-      return { eyebrow: "keibamon · 用語", titleKey: "tabs.reference" };
-    case "browse":
-    default:
-      // Browse keeps the full bilingual brand title (the landing identity).
-      return { eyebrow: "keibamon · 競馬モン", titleKey: "app.title" };
-  }
-}
+const TITLE_KEY: Record<AppHeaderView, string> = {
+  browse: "app.title",
+  mine: "tabs.tickets",
+  friends: "tabs.friends",
+  reference: "tabs.reference",
+};
 
 export function AppHeader({ view, getToken, onDeepLink }: AppHeaderProps) {
   const { t, lang, setLang } = useI18n();
   const { isSignedIn, clerkMounted, openSignIn } = useAuth();
-  const { eyebrow, titleKey } = useContext(view);
   const isBrowse = view === "browse";
 
   return (
     <header className="app-header">
       <div className="head">
-        <img className="avatar" src="/keibamon.png" width={44} height={44} alt="Keibamon" />
-        <div>
-          <p className="eyebrow">{eyebrow}</p>
-          <h1>
-            {t(titleKey)}
-            {/* Browse carries the JA brand glyph; the other screens' titles
-                are already localized by their titleKey, so no extra span. */}
-            {isBrowse && <span className="ja">競馬モン</span>}
-          </h1>
-        </div>
+        <img className="avatar" src="/keibamon.png" width={36} height={36} alt="" />
+        <h1>
+          {t(TITLE_KEY[view])}
+          {/* Browse carries the JA brand glyph; the other screens' titles are
+              already localized, so no extra span. */}
+          {isBrowse && lang !== "ja" && <span className="ja">競馬モン</span>}
+        </h1>
         {/* Fixed-order right cluster, identical on every screen:
             bell (signed-in only) → EN/JP toggle → account slot. */}
         <div className="head-actions">

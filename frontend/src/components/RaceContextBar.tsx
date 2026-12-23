@@ -1,5 +1,6 @@
 // ============================================================================
-// RaceContextBar — persistent "what race am I on?" strip (Session 5a / ADR-0017).
+// RaceContextBar — persistent "what race am I on?" masthead (ADR-0017, restyled
+// as the page's one bold element in ADR-0021).
 //
 // Answers the audit's hierarchy-A question: every builder screen surfaces a
 // slim line that says which race the user is on, so the answer is one glance
@@ -21,6 +22,7 @@
 // ============================================================================
 import type { LiveRace } from "../api";
 import { useI18n } from "../i18n";
+import { gradeClass } from "../lib/grade";
 
 export interface RaceContextBarProps {
   /** Frozen at selection time. Null on the manual sample card. */
@@ -90,6 +92,7 @@ export function RaceContextBar({
 
   const venue = race?.venue || null;
   const raceNo = race?.race_no ?? null;
+  const grade = gradeClass(race?.grade_label);
   const surface = surfaceLabel(race?.surface ?? null, t);
   const distance = race?.distance_m ?? null;
 
@@ -128,16 +131,20 @@ export function RaceContextBar({
         {surfDist ? (
           <span className="rcb-surf-dist">{surfDist}</span>
         ) : null}
-        <span className={`rcb-chip ${chipClass(raceStatus)}`}>
-          {statusChipLabel(raceStatus, t)}
-        </span>
         {goingLabel ? (
           <span className="rcb-going">{goingLabel}</span>
         ) : null}
+        <span className={`rcb-chip ${chipClass(raceStatus)}`}>
+          {statusChipLabel(raceStatus, t)}
+        </span>
       </span>
       {raceLabel ? (
-        <span className="rcb-name" title={raceLabel}>
-          {raceLabel}
+        <span className="rcb-title">
+          {grade && <span className={`grade-chip grade-${grade}`}>{grade}</span>}
+          <span className="rcb-name" title={raceLabel}>
+            {raceLabel}
+          </span>
+          {race?.post_time && <span className="rcb-post">{race.post_time}</span>}
         </span>
       ) : null}
     </div>

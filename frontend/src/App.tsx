@@ -649,6 +649,7 @@ function App() {
         {/* Session 3b (ADR-0015): the race→tickets stepper hides in research mode —
             Research renders RoundupPanel below, not the ticket-builder spine. The
             lane segmented control still shows so the user can flip back to Quick. */}
+        <div className="browse-controls">
         {funnel !== "research" && (
           <nav className="stepper" aria-label="steps">
             {steps.map((s) => (
@@ -704,6 +705,7 @@ function App() {
             </button>
           </div>
         )}
+        </div>
 
         {/* ADR-0011 Phase 2: first-launch intro card. Shown only when the user
             hasn't picked a lane yet AND is still on the race picker (no race in
@@ -743,7 +745,6 @@ function App() {
           <RaceScreen
             runners={runners}
             nominees={selectedRace?.nominees}
-            raceLabel={raceLabel}
             snap={snap}
             snapError={snapError}
             selectedRaceDate={selectedRaceDate}

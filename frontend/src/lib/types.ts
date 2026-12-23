@@ -226,7 +226,7 @@ export interface PublicUser {
 }
 
 /** Phase 3 palette used by ownerFromUser — stable per user.id hash. */
-const OWNER_COLORS = ["#FF6A6A", "#2D8CF0", "#E59A14", "#15A862", "#9B59B6", "#1ABC9C"];
+const OWNER_COLORS = ["#8c4a3a", "#2b5f94", "#7c6014", "#0e6b43", "#6a4c86", "#23706e"];
 
 /**
  * Phase 3 (Decision 9): client-side derivation of a TicketOwner from a flat
